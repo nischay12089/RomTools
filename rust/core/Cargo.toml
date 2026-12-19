@@ -1,0 +1,21 @@
+﻿[package]
+name = "romtools-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Licenses checked GPL-3.0 compatible (MIT / Apache-2.0 / BSD).
+ruzstd = "0.8"            # pure-Rust zstd (no C toolchain needed on Windows/Android)
+brotli = "8"
+lzma-rs = "0.3"          # pure-Rust xz (payload REPLACE_XZ)
+bzip2 = "0.6"            # default backend is pure-Rust libbz2-rs-sys
+flate2 = "1"             # miniz_oxide backend, pure Rust
+prost = "0.14"           # payload manifest; messages hand-written, no protoc needed
+zip = { version = "5", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+crc32fast = "1"
+lz4_flex = "0.11"        # erofs lz4, boot ramdisk lz4
+
+[dev-dependencies]
+tempfile = "3"

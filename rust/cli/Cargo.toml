@@ -1,0 +1,13 @@
+[package]
+name = "romtools-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "romtools"
+path = "src/main.rs"
+
+[dependencies]
+romtools-core = { path = "../core" }
+clap = { version = "4", features = ["derive"] }

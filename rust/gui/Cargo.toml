@@ -1,0 +1,8 @@
+[package]
+name = "romtools-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+romtools-core = { path = "../core" }
