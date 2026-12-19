@@ -5,7 +5,7 @@ Upstream menu tree (`tool/functions`, `tool_cli`) mapped to the Rust port.
 Tiers:
 - **A**: pure Rust, works on Windows, Linux and Android.
 - **B**: needs a bundled external tool (mkfs.erofs, mkfs.f2fs, e2fsdroid, delta_generator). Upstream ships these only as Linux ELF, so they work on Linux now and need Windows/Android builds later.
-- **C**: needs Linux loop devices and root. Hidden on Windows and Android; the GUI says why.
+- **C**: needs Linux loop devices and root. Visible but disabled on Windows and Android, with a one-line reason.
 
 | # | Upstream menu | Function(s) | Tier | Rust module | Status |
 |---|---|---|---|---|---|

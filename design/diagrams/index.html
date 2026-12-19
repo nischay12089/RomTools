@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RomTools layout diagrams</title><style>
+:root{--bg:#FFFFFF;--panel:#F3F5F8;--sunken:#EBEEF2;--sel:#E4ECF7;--text:#111A27;--muted:#4B5767;--faint:#5D6978;--border:#D3D9E1;--bstrong:#7A8596;--primary:#1B365D;--onprimary:#FFFFFF;--focus:#2F67C8;--segment:#7F8DA0;--running:#1F5FBF;--success:#1E7A3C;--warning:#8A5A00;--error:#B42318;--page:#E3E7ED;--ann:#111A27;--annt:#FFFFFF;--font:'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;--mono:'JetBrains Mono', Consolas, ui-monospace, monospace;color-scheme:light dark}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){--bg:#0F141B;--panel:#131A23;--sunken:#0B0F14;--sel:#1C2A3D;--text:#E3E8EF;--muted:#A3AEBC;--faint:#8592A3;--border:#283241;--bstrong:#5E6B80;--primary:#9DBCEB;--onprimary:#0B1A2E;--focus:#6FA3F2;--segment:#55637A;--running:#6FA8FF;--success:#4FBE73;--warning:#E0A33A;--error:#F2716A;--page:#06090D;--ann:#E3E8EF;--annt:#0B1A2E}}
+:root[data-theme=dark]{--bg:#0F141B;--panel:#131A23;--sunken:#0B0F14;--sel:#1C2A3D;--text:#E3E8EF;--muted:#A3AEBC;--faint:#8592A3;--border:#283241;--bstrong:#5E6B80;--primary:#9DBCEB;--onprimary:#0B1A2E;--focus:#6FA3F2;--segment:#55637A;--running:#6FA8FF;--success:#4FBE73;--warning:#E0A33A;--error:#F2716A;--page:#06090D;--ann:#E3E8EF;--annt:#0B1A2E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:400 14px/1.5 var(--font)}
+main{padding:32px 24px 56px;max-width:1720px;margin:0 auto}
+h1{font-size:24px;font-weight:600;margin:0 0 4px} h2{font-size:17px;font-weight:600;margin:32px 0 4px}
+.sub{color:var(--muted);margin:0 0 16px;max-width:90ch}
+figure{margin:0 0 8px;overflow-x:auto;background:var(--page)}
+figure svg{display:block}
+.key{columns:2 420px;color:var(--text);font-size:13.5px;margin:8px 0 0;padding-left:28px}
+.key li{margin:0 0 4px;break-inside:avoid} .key b{font-weight:600}
+.phones{display:flex;flex-wrap:wrap;gap:8px 24px} .phones figure{flex:0 0 auto}
+figcaption{font-size:13.5px;color:var(--text);max-width:524px;padding:0 0 0 8px}
+figcaption ol{margin:6px 0 0;padding-left:22px}
+.note{color:var(--muted);font-size:13px}
+a{color:var(--primary)}
+svg text{font-family:var(--font)} svg .m{font-family:var(--mono)}
+svg .edge path{fill:none;stroke:var(--ann);stroke-width:1.25}
+</style></head><body><main><p class="note"><a href="index.html">RomTools diagrams</a></p><h1>RomTools layout diagrams</h1><p class="sub">Wireframe-fidelity diagrams of the native Rust/Slint GUI (Windows/Linux desktop, Android phone), drawn in the D1 Workbench Ledger tokens. Source of truth: design/shape.md. Sample data is labelled as such.</p><ul style="font-size:15px;line-height:2"><li><a href="ia-map.html">ia-map.html</a> · Where every operation lives: 6 destinations + Settings, Tier B / Tier C marked.</li><li><a href="desktop-layout.html">desktop-layout.html</a> · Desktop window at 1440 × 900: sidebar, Workspace list, inspector, operation dock; plus the Repack ext4 sheet.</li><li><a href="android-layout.html">android-layout.html</a> · Six phone frames at 412 × 915 dp: Workspace, Operation sheet, Running, More, Partitions, first-run storage.</li><li><a href="flow-unpack-repack.html">flow-unpack-repack.html</a> · OTA to repacked system.img, with run-disabled, cancel and failure branches.</li></ul><p class="note">Regenerate with <code>python design/diagrams/build_diagrams.py</code>.</p></main></body></html>

@@ -1,0 +1,200 @@
+[
+  {
+    "type": "flow",
+    "direction": "LR",
+    "title": "F1 \u00b7 How does an OTA become images in input/?",
+    "subtitle": "Follow the navy path. Every Run passes this same pre-flight, Cancel and Failed branching.",
+    "description": "Open project, select ota.zip, Unpack all, pre-flight, running, images in input/. Branches: run disabled, cancelled, failed.",
+    "accent_label": "where the porter lands",
+    "nodes": [
+      {
+        "id": "open",
+        "label": "Open project",
+        "sub": "miui_alioth",
+        "kind": "start"
+      },
+      {
+        "id": "pick",
+        "label": "Select ota.zip",
+        "sub": "payload.bin inside"
+      },
+      {
+        "id": "all",
+        "label": "Unpack all",
+        "sub": "17 partitions"
+      },
+      {
+        "id": "pf",
+        "label": "Pre-flight OK?",
+        "kind": "decision"
+      },
+      {
+        "id": "run",
+        "label": "Running",
+        "sub": "extent bar \u00b7 vendor 4/17"
+      },
+      {
+        "id": "done",
+        "label": "Images in input/",
+        "sub": "Show in Workspace",
+        "kind": "end",
+        "accent": true
+      },
+      {
+        "id": "blocked",
+        "label": "Run disabled",
+        "sub": "no space / other op runs",
+        "kind": "end"
+      },
+      {
+        "id": "cancel",
+        "label": "Cancelled",
+        "sub": "finished images kept",
+        "kind": "end"
+      },
+      {
+        "id": "fail",
+        "label": "Failed",
+        "sub": "hash mismatch, names part",
+        "kind": "end"
+      }
+    ],
+    "edges": [
+      {
+        "from": "open",
+        "to": "pick",
+        "accent": true
+      },
+      {
+        "from": "pick",
+        "to": "all",
+        "label": "detail pane",
+        "accent": true
+      },
+      {
+        "from": "all",
+        "to": "pf",
+        "accent": true
+      },
+      {
+        "from": "pf",
+        "to": "run",
+        "label": "yes \u00b7 Run",
+        "accent": true
+      },
+      {
+        "from": "pf",
+        "to": "blocked",
+        "label": "no"
+      },
+      {
+        "from": "run",
+        "to": "done",
+        "label": "Done",
+        "accent": true
+      },
+      {
+        "from": "run",
+        "to": "cancel",
+        "label": "Stop"
+      },
+      {
+        "from": "run",
+        "to": "fail",
+        "label": "error"
+      }
+    ]
+  },
+  {
+    "type": "flow",
+    "direction": "LR",
+    "title": "F2 \u00b7 How does system.img get edited and repacked?",
+    "subtitle": "The size mode is the porter's decision. On Windows and Android today the path stops at Repack.",
+    "description": "Select system.img, unpack to folder, edit outside the app, repack with a size mode, output/system.img. Branches: repack disabled on Windows/Android, manual size too small.",
+    "accent_label": "the decision the porter makes",
+    "footer": "Source: design/shape.md flows F1 and F2. File names and sizes are sample data.",
+    "nodes": [
+      {
+        "id": "sel",
+        "label": "Select system.img",
+        "sub": "ext4 \u00b7 3.21 GiB",
+        "kind": "start"
+      },
+      {
+        "id": "unpack",
+        "label": "Unpack to folder",
+        "sub": "system/ + config/"
+      },
+      {
+        "id": "edit",
+        "label": "Edit outside the app",
+        "sub": "Open folder / Show path",
+        "kind": "external"
+      },
+      {
+        "id": "rep",
+        "label": "Repack, pick size",
+        "sub": "4 modes, each sized",
+        "accent": true
+      },
+      {
+        "id": "fits",
+        "label": "Size fits?",
+        "kind": "decision"
+      },
+      {
+        "id": "out",
+        "label": "output/system.img",
+        "sub": "Result card",
+        "kind": "end"
+      },
+      {
+        "id": "off",
+        "label": "Repack disabled",
+        "sub": "Needs make_ext4fs",
+        "kind": "end",
+        "rank": 5
+      }
+    ],
+    "edges": [
+      {
+        "from": "sel",
+        "to": "unpack",
+        "accent": true
+      },
+      {
+        "from": "unpack",
+        "to": "edit",
+        "label": "Done",
+        "accent": true
+      },
+      {
+        "from": "edit",
+        "to": "rep",
+        "label": "select system/",
+        "accent": true
+      },
+      {
+        "from": "rep",
+        "to": "fits",
+        "accent": true
+      },
+      {
+        "from": "fits",
+        "to": "out",
+        "label": "yes \u00b7 Run",
+        "accent": true
+      },
+      {
+        "from": "fits",
+        "to": "rep",
+        "label": "inline error"
+      },
+      {
+        "from": "rep",
+        "to": "off",
+        "style": "dashed"
+      }
+    ]
+  }
+]

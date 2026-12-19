@@ -1,0 +1,276 @@
+{
+  "overview": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Where does each RomTools operation live?",
+    "subtitle": "One project at a time; Workspace is home. Desktop: sidebar. Android: bottom bar plus More.",
+    "description": "RomTools window with a project switcher, six destinations and Settings.",
+    "root": {
+      "label": "RomTools window",
+      "sub": "scoped to one project",
+      "children": [
+        {
+          "label": "Project switcher",
+          "sub": "New \u00b7 Open \u00b7 Delete"
+        },
+        {
+          "label": "Workspace",
+          "sub": "Ctrl+1 \u00b7 bottom bar",
+          "accent": true
+        },
+        {
+          "label": "Firmware",
+          "sub": "Ctrl+2 \u00b7 bottom bar"
+        },
+        {
+          "label": "Partitions",
+          "sub": "Ctrl+3 \u00b7 bottom bar"
+        },
+        {
+          "label": "Containers",
+          "sub": "Ctrl+4 \u00b7 bottom bar"
+        },
+        {
+          "label": "Boot",
+          "sub": "Ctrl+5 \u00b7 More on Android"
+        },
+        {
+          "label": "Metadata & Scripts",
+          "sub": "Ctrl+6 \u00b7 More on Android"
+        },
+        {
+          "label": "Settings",
+          "sub": "sidebar footer \u00b7 More"
+        }
+      ]
+    }
+  },
+  "Workspace": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Workspace",
+    "subtitle": "File-first: select an item, get its valid operations",
+    "description": "Workspace operations",
+    "root": {
+      "label": "Workspace",
+      "children": [
+        {
+          "label": "Input",
+          "sub": "input/ \u00b7 images"
+        },
+        {
+          "label": "Partition folders",
+          "sub": "<project>/<partition>/"
+        },
+        {
+          "label": "Output",
+          "sub": "output/ \u00b7 every build"
+        },
+        {
+          "label": "Detail pane / action sheet",
+          "sub": "type, facts, operations"
+        },
+        {
+          "label": "Import",
+          "sub": "Copy or Move \u00b7 Ctrl+O"
+        }
+      ]
+    }
+  },
+  "Firmware": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Firmware",
+    "subtitle": "Whole-device images, many partitions each",
+    "description": "Firmware operations",
+    "root": {
+      "label": "Firmware",
+      "children": [
+        {
+          "label": "Payload unpack all",
+          "sub": "OTA zip or payload.bin"
+        },
+        {
+          "label": "Payload unpack selected",
+          "sub": "checklist with sizes"
+        },
+        {
+          "label": "Payload compile / OTA",
+          "sub": "Needs delta_generator",
+          "kind": "external"
+        },
+        {
+          "label": "Super unpack",
+          "sub": "raw, sparse, chunks, zstd, dat.br"
+        },
+        {
+          "label": "Super repack",
+          "sub": "Needs lpmake",
+          "kind": "external"
+        },
+        {
+          "label": "Incremental dynamic unpack",
+          "sub": "dat.br set + op list"
+        },
+        {
+          "label": "Incremental dynamic repack",
+          "sub": "verify vs upstream"
+        }
+      ]
+    }
+  },
+  "Partitions": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Partitions",
+    "subtitle": "One partition's filesystem",
+    "description": "Partitions operations",
+    "root": {
+      "label": "Partitions",
+      "children": [
+        {
+          "label": "Unpack ext4 / erofs / f2fs",
+          "sub": "to <partition>/ + config/"
+        },
+        {
+          "label": "Repack as ext4",
+          "sub": "Needs make_ext4fs/e2fsdroid",
+          "kind": "external"
+        },
+        {
+          "label": "Repack as erofs",
+          "sub": "Needs mkfs.erofs",
+          "kind": "external"
+        },
+        {
+          "label": "Repack as f2fs",
+          "sub": "Needs mkfs.f2fs",
+          "kind": "external"
+        },
+        {
+          "label": "Convert filesystem",
+          "sub": "6 pairs \u00b7 build step needs mkfs",
+          "kind": "external"
+        },
+        {
+          "label": "Rebuild ext4",
+          "sub": "tier per PARITY"
+        },
+        {
+          "label": "Mount / umount / resize",
+          "sub": "Linux + root (loop devices)",
+          "kind": "end"
+        }
+      ]
+    }
+  },
+  "Containers": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Containers",
+    "subtitle": "Byte-level re-wrapping, no filesystem",
+    "description": "Containers operations",
+    "root": {
+      "label": "Containers",
+      "children": [
+        {
+          "label": "dat.br \u2192 raw"
+        },
+        {
+          "label": "Raw \u2192 dat.br"
+        },
+        {
+          "label": "Sparse \u2192 raw"
+        },
+        {
+          "label": "Raw \u2192 sparse"
+        },
+        {
+          "label": "Sparsechunk \u2192 raw",
+          "sub": "the whole set is the input"
+        },
+        {
+          "label": "Raw \u2192 sparsechunk"
+        },
+        {
+          "label": "Zstd compress"
+        },
+        {
+          "label": "Zstd decompress"
+        }
+      ]
+    }
+  },
+  "Boot": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Boot",
+    "subtitle": "Kernel and ramdisk, not a filesystem",
+    "description": "Boot operations",
+    "root": {
+      "label": "Boot",
+      "children": [
+        {
+          "label": "Boot unpack",
+          "sub": "boot, vendor_boot, init_boot"
+        },
+        {
+          "label": "Boot repack",
+          "sub": "AVB re-sign may be disabled"
+        }
+      ]
+    }
+  },
+  "Metadata & Scripts": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Metadata & Scripts",
+    "subtitle": "Works on config/ or the whole project",
+    "description": "Metadata & Scripts operations",
+    "root": {
+      "label": "Metadata & Scripts",
+      "children": [
+        {
+          "label": "Merge fs_config & contexts",
+          "sub": "OPLUS"
+        },
+        {
+          "label": "Merge product + system_ext"
+        },
+        {
+          "label": "Auto-generate metadata",
+          "sub": "missing entries"
+        },
+        {
+          "label": "Custom scripts"
+        }
+      ]
+    }
+  },
+  "Settings": {
+    "type": "tree",
+    "direction": "LR",
+    "title": "Settings",
+    "subtitle": "Utility, pinned",
+    "description": "Settings operations",
+    "root": {
+      "label": "Settings",
+      "children": [
+        {
+          "label": "Workspace location"
+        },
+        {
+          "label": "External tools",
+          "sub": "Linux: found / missing"
+        },
+        {
+          "label": "Feature availability",
+          "sub": "every operation, status, reason"
+        },
+        {
+          "label": "About"
+        }
+      ]
+    }
+  }
+}
