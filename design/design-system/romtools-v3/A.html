@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>RomTools D3A preview: Signal</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Red+Hat+Mono&display=swap" rel="stylesheet">
+<style>
+.t{--bg:#FFFFFF;--panel:#F4F5F6;--sunken:#EEEFF1;--sel:#FFE9DC;--text:#141518;--muted:#4D5158;--faint:#5E626A;--border:#E3E5E8;--bstrong:#878C94;--focus:#141518;--primary:#FF4F00;--hover:#E64600;--onp:#000;--track:#E3E5E8;--run:#B83800;--ok:#1A7438;--warn:#865700;--err:#BE1436;--shadow:#1415181a}
+.t.dark{--bg:#131313;--panel:#1A1A1A;--sunken:#0D0D0D;--sel:#33231A;--text:#EDEDED;--muted:#ABABAB;--faint:#959595;--border:#2B2B2B;--bstrong:#727272;--focus:#EDEDED;--primary:#FF5A14;--hover:#FF7838;--track:#2E2E2E;--run:#FF8247;--ok:#52C474;--warn:#E5A93D;--err:#FF7088;--shadow:#00000066}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#D9DBDE;font-family:Archivo,sans-serif;padding:32px;color:#141518}
+.cap{font:500 13px Archivo;color:#3A3D42;margin:0 0 8px}
+.stage{display:flex;gap:40px;align-items:flex-start;margin-bottom:40px}
+.t{font:400 14px/1.35 Archivo,sans-serif;color:var(--text);background:var(--bg);font-feature-settings:"tnum" 1}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.btn{height:34px;padding:0 16px;border-radius:6px;background:var(--primary);color:var(--onp);font-weight:600;display:inline-flex;align-items:center;gap:8px}
+.btn:hover{background:var(--hover)}
+.tb{height:30px;padding:0 8px;border-radius:6px;font-weight:500;display:inline-flex;align-items:center;gap:6px}
+.tb:hover{background:var(--sunken)}
+.tb.q{color:var(--muted)}
+/* desktop */
+.desk{width:1280px;height:800px;display:grid;grid-template-columns:220px 1fr 340px;grid-template-rows:1fr auto;border-radius:10px;overflow:hidden;box-shadow:0 8px 30px var(--shadow),0 0 0 1px #0000001a}
+aside{grid-row:1/3;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:16px 10px}
+.sw{padding:6px 10px 18px}
+.sw small{display:block;font-size:12px;color:var(--faint);margin-bottom:2px}
+.sw b{font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:space-between}
+.nav{height:36px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:6px;font-weight:500;color:var(--muted)}
+.nav.on{background:var(--sel);color:var(--text);font-weight:600}
+.nav.on::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--primary);margin-left:auto}
+.grow{flex:1}
+main{padding:22px 28px;overflow:hidden}
+.hd{display:flex;align-items:center;gap:4px;height:36px;margin-bottom:14px}
+.hd h1{font-size:22px;font-weight:700;letter-spacing:-.01em;flex:1}
+.sec{display:flex;align-items:baseline;gap:8px;padding:14px 12px 6px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px}
+.sec span{color:var(--faint);font-weight:400}
+.row{height:36px;display:grid;grid-template-columns:1fr 180px 80px;align-items:center;padding:0 12px;border-bottom:1px solid var(--border)}
+.row:hover{background:var(--panel)}
+.row.on{background:var(--sel);border-bottom-color:transparent}
+.row .n{font-weight:500}.row.on .n{font-weight:600}
+.row .k{color:var(--muted)}.row .s{color:var(--muted);text-align:right}
+.empty{padding:10px 12px;color:var(--faint);font-size:13px}
+.detail{background:var(--panel);border-left:1px solid var(--border);padding:24px 22px;display:flex;flex-direction:column;gap:12px}
+.detail .none{margin:auto;color:var(--faint);text-align:center;max-width:220px}
+.detail h2{font-size:16px;font-weight:600;word-break:break-all}
+.detail .ty{color:var(--muted)}
+.facts{color:var(--muted);font-size:13px}
+.links{display:flex;gap:2px;margin-left:-8px}
+.links .tb{font-size:13px;color:var(--muted)}
+.btn.wide{width:100%;justify-content:center;height:40px;margin-top:6px}
+.menu{background:var(--bg);border:1px solid var(--border);border-radius:10px;box-shadow:0 6px 20px var(--shadow);padding:6px}
+.mi{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:6px;font-weight:500}
+.mi:hover{background:var(--panel)}
+.mi.na{color:var(--muted);font-weight:500;border-top:1px solid var(--border);border-radius:0;margin-top:4px;padding-top:4px;height:38px}
+.mi.na span{margin-left:auto;color:var(--faint)}
+.status{grid-column:2/4;background:var(--panel);border-top:1px solid var(--border);height:44px;display:flex;align-items:center;gap:14px;padding:0 16px 0 28px;position:relative}
+.status .bar{position:absolute;left:0;right:0;top:-1px;height:3px;background:var(--track)}
+.status .bar i{display:block;height:100%;width:30%;background:var(--primary)}
+.status .msg{flex:1}
+.status .msg b{font-weight:600;color:var(--run)}
+.status .ok{color:var(--ok);font-weight:600;display:inline-flex;align-items:center;gap:6px}
+/* phone */
+.phone{width:412px;height:915px;border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 0 0 10px #0B0B0B,0 10px 40px #0000004d}
+.sb{height:28px;display:flex;justify-content:space-between;align-items:center;padding:0 20px;font-size:13px;color:var(--muted)}
+.ab{height:64px;display:flex;align-items:center;padding:0 8px 0 16px;gap:4px}
+.ab .tt{flex:1}
+.ab .tt small{display:block;font-size:12px;color:var(--faint)}
+.ab .tt b{font-size:20px;font-weight:700;display:flex;align-items:center;gap:4px}
+.ic{width:48px;height:48px;display:inline-flex;align-items:center;justify-content:center;border-radius:24px;color:var(--muted)}
+.plist{flex:1;overflow:hidden}
+.phone .sec{padding:18px 16px 8px;font-size:14px}
+.prow{height:64px;display:flex;flex-direction:column;justify-content:center;padding:0 16px;border-bottom:1px solid var(--border)}
+.prow .n{font-weight:500;font-size:16px}
+.prow .m{color:var(--muted);font-size:14px;display:flex;justify-content:space-between}
+.phone .empty{padding:12px 16px;font-size:14px}
+.strip{background:var(--panel);border-top:1px solid var(--border);padding:10px 8px 10px 16px;display:flex;align-items:center;gap:6px;font-size:14px}
+.strip .msg{flex:1;line-height:1.3}
+.strip .tb{height:40px;color:var(--text);font-weight:600}
+.bnav{height:80px;display:flex;background:var(--panel);border-top:1px solid var(--border)}
+.bn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;font-weight:500;color:var(--muted)}
+.bn .pill{width:56px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center}
+.bn.on{color:var(--text);font-weight:600}.bn.on .pill{background:var(--sel);color:var(--text)}
+.hint{height:20px;display:flex;justify-content:center;align-items:center;background:var(--panel)}
+.hint i{width:120px;height:4px;border-radius:2px;background:var(--faint)}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+ <symbol id="tools" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+ <symbol id="sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+ <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+ <symbol id="more" viewBox="0 0 24 24"><path d="M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM19 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM5 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></symbol>
+ <symbol id="open" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+</svg>
+
+<!-- ============ Row 1: desktop idle (light) + phone (dark) ============ -->
+<div class="stage">
+<div>
+<p class="cap">A · Signal · Desktop 1280×800, light · Files, nothing selected</p>
+<div class="desk t">
+ <aside>
+  <div class="sw"><small>Project</small><b>miui_alioth <svg class="i"><use href="#down"/></svg></b></div>
+  <div class="nav on" title="Ctrl+1"><svg class="i"><use href="#folder"/></svg>Files</div>
+  <div class="nav" title="Ctrl+2"><svg class="i"><use href="#tools"/></svg>Tools</div>
+  <div class="grow"></div>
+  <div class="nav" title="Ctrl+,"><svg class="i"><use href="#sliders"/></svg>Settings</div>
+ </aside>
+ <main>
+  <div class="hd"><h1>Files</h1>
+   <button class="tb"><svg class="i"><use href="#plus"/></svg>Add firmware files</button>
+   <button class="tb q">Open Input folder</button>
+   <button class="tb q" aria-label="More"><svg class="i"><use href="#more"/></svg></button></div>
+  <div class="sec">Input <span>· 5 files</span></div>
+  <div class="row"><span class="n">alioth_global_ota.zip</span><span class="k">OTA zip</span><span class="s">3.4 GB</span></div>
+  <div class="row"><span class="n">super.img</span><span class="k">super</span><span class="s">8.6 GB</span></div>
+  <div class="row"><span class="n">system.img</span><span class="k">ext4</span><span class="s">4 GB</span></div>
+  <div class="row"><span class="n">odm (dat.br + list)</span><span class="k">dat.br</span><span class="s">212 MB</span></div>
+  <div class="row"><span class="n">boot.img</span><span class="k">boot</span><span class="s">128 MB</span></div>
+  <div class="sec">Unpacked folders <span>· 1</span></div>
+  <div class="row"><span class="n">boot</span><span class="k">boot folder</span><span class="s">5 items</span></div>
+  <div class="sec">Output <span>· 1 file</span></div>
+  <div class="row"><span class="n">vendor_bin.img.zst</span><span class="k">zst</span><span class="s">50 MB</span></div>
+ </main>
+ <section class="detail"><p class="none">Select a file to see what you can do with it.</p></section>
+ <div class="status"><span class="ok"><svg class="i"><use href="#check"/></svg>Done in 13 s</span><span class="msg">vendor_bin.img.zst saved to Output (50 MB)</span>
+  <button class="tb">Show in folder</button><button class="tb q">Show log</button></div>
+</div>
+</div>
+
+<div>
+<p class="cap">Phone 412×915, dark</p>
+<div class="phone t dark">
+ <div class="sb"><span>9:41</span><span>5G · 82%</span></div>
+ <div class="ab"><div class="tt"><small>Project</small><b>miui_alioth <svg class="i"><use href="#down"/></svg></b></div>
+  <span class="ic" aria-label="Add firmware files"><svg class="i"><use href="#plus"/></svg></span><span class="ic" aria-label="More"><svg class="i"><use href="#more"/></svg></span></div>
+ <div class="plist">
+  <div class="sec">Input <span>· 5 files</span></div>
+  <div class="prow"><span class="n">alioth_global_ota.zip</span><span class="m"><span>OTA zip</span><span>3.4 GB</span></span></div>
+  <div class="prow"><span class="n">super.img</span><span class="m"><span>super</span><span>8.6 GB</span></span></div>
+  <div class="prow"><span class="n">system.img</span><span class="m"><span>ext4</span><span>4 GB</span></span></div>
+  <div class="prow"><span class="n">odm (dat.br + list)</span><span class="m"><span>dat.br</span><span>212 MB</span></span></div>
+  <div class="prow"><span class="n">boot.img</span><span class="m"><span>boot</span><span>128 MB</span></span></div>
+  <div class="sec">Unpacked folders <span>· 0</span></div>
+  <p class="empty">Folders appear here after you unpack a partition or boot image.</p>
+  <div class="sec">Output <span>· 1 file</span></div>
+  <div class="prow"><span class="n">vendor_bin.img.zst</span><span class="m"><span>zst</span><span>50 MB</span></span></div>
+ </div>
+ <div class="strip"><span class="msg"><span class="ok" style="color:var(--ok);font-weight:600">Done in 13 s</span> · vendor_bin.img.zst saved to Output</span><button class="tb">Show in folder</button></div>
+ <div class="bnav">
+  <div class="bn on"><span class="pill"><svg class="i"><use href="#folder"/></svg></span>Files</div>
+  <div class="bn"><span class="pill"><svg class="i"><use href="#tools"/></svg></span>Tools</div>
+  <div class="bn"><span class="pill"><svg class="i"><use href="#sliders"/></svg></span>Settings</div>
+ </div>
+ <div class="hint"><i></i></div>
+</div>
+</div>
+</div>
+
+<!-- ============ Row 2: desktop, file selected, More actions open, job running ============ -->
+<p class="cap">A · Signal · Desktop, light · system.img selected, More actions open, a job running</p>
+<div class="desk t">
+ <aside>
+  <div class="sw"><small>Project</small><b>miui_alioth <svg class="i"><use href="#down"/></svg></b></div>
+  <div class="nav on"><svg class="i"><use href="#folder"/></svg>Files</div>
+  <div class="nav"><svg class="i"><use href="#tools"/></svg>Tools</div>
+  <div class="grow"></div>
+  <div class="nav"><svg class="i"><use href="#sliders"/></svg>Settings</div>
+ </aside>
+ <main>
+  <div class="hd"><h1>Files</h1>
+   <button class="tb"><svg class="i"><use href="#plus"/></svg>Add firmware files</button>
+   <button class="tb q">Open Input folder</button>
+   <button class="tb q" aria-label="More"><svg class="i"><use href="#more"/></svg></button></div>
+  <div class="sec">Input <span>· 5 files</span></div>
+  <div class="row"><span class="n">alioth_global_ota.zip</span><span class="k">OTA zip</span><span class="s">3.4 GB</span></div>
+  <div class="row"><span class="n">super.img</span><span class="k">super</span><span class="s">8.6 GB</span></div>
+  <div class="row on"><span class="n">system.img</span><span class="k">ext4</span><span class="s">4 GB</span></div>
+  <div class="row"><span class="n">odm (dat.br + list)</span><span class="k">dat.br</span><span class="s">212 MB</span></div>
+  <div class="row"><span class="n">boot.img</span><span class="k">boot</span><span class="s">128 MB</span></div>
+  <div class="sec">Unpacked folders <span>· 1</span></div>
+  <div class="row"><span class="n">boot</span><span class="k">boot folder</span><span class="s">5 items</span></div>
+  <div class="sec">Output <span>· 1 file</span></div>
+  <div class="row"><span class="n">vendor_bin.img.zst</span><span class="k">zst</span><span class="s">50 MB</span></div>
+ </main>
+ <section class="detail">
+  <div><h2>system.img</h2><p class="ty">ext4 partition image</p></div>
+  <p class="facts">4 GB · in Input</p>
+  <div class="links"><button class="tb">Show full path</button><button class="tb">Show file info</button></div>
+  <button class="btn wide">Unpack to folder</button>
+  <div class="links"><button class="tb" style="color:var(--text)">More actions <svg class="i"><use href="#down"/></svg></button><button class="tb">Show in folder</button></div>
+  <div class="menu" role="menu">
+   <div class="mi" title="Save a sparse copy for fastboot flashing in Output">Make sparse copy</div>
+   <div class="mi" title="Turn an image into a .new.dat.br file for a flashable zip">Make dat.br</div>
+   <div class="mi" title="Split this image into sparsechunk files for fastboot">Split into chunks</div>
+   <div class="mi" title="Save a smaller .zst copy of this file in Output">Compress with zstd</div>
+   <div class="mi na" tabindex="0" aria-label="3 actions not available on Windows, expand to see why">Not available on Windows (3) <span><svg class="i"><use href="#right"/></svg></span></div>
+  </div>
+ </section>
+ <div class="status">
+  <div class="bar"><i></i></div>
+  <span class="msg"><b>Extracting vendor</b> · 1.2 of 4 GB · 96 MB/s · 2 min left</span>
+  <button class="tb q">Show log</button><button class="tb">Stop job</button>
+ </div>
+</div>
+
+</body></html>

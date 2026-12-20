@@ -1,0 +1,85 @@
+// RomTools design tokens, direction D2 "Paper & Kiln". Drop-in replacement for romtools/theme.slint:
+// every D1 property name is kept (same role); new ones are marked NEW. All text pairs measured >= 4.5:1.
+// Fonts to bundle (SIL OFL 1.1, static TTF): Figtree 400/500/600/700, Fira Code 400.
+// Set `dark` from Palette.color-scheme (follow OS; fallback LIGHT). Set `touch` true on Android.
+export global Theme {
+    in-out property <bool> dark: false;
+    in-out property <bool> touch: false;
+
+    // surfaces: warm paper (light) / warm graphite (dark). No navy, no slate.
+    out property <color> bg:            dark ? #1C1A18 : #FBF7F1;   // main working area
+    out property <color> panel:         dark ? #24211E : #F3EDE4;   // sidebar, action bar
+    out property <color> sunken:        dark ? #161412 : #F0E9DF;   // log, inputs
+    out property <color> selection:     dark ? #3A2B23 : #F4E2D6;   // selected row (always + weight 600 + marker)
+    // text: ink
+    out property <color> text:          dark ? #EEE8E0 : #1F1A16;   // 16.2 / 14.3 on bg
+    out property <color> text-muted:    dark ? #B5ACA2 : #5F564E;   // >= 5.7 everywhere
+    out property <color> text-faint:    dark ? #A69C92 : #6B6056;   // >= 4.86 everywhere incl. selection
+    // lines: used sparingly; space and weight do the separating
+    out property <color> border:        dark ? #34302B : #E6DED3;   // decorative dividers only
+    out property <color> border-strong: dark ? #7A7066 : #8A7E72;   // input outlines (>= 3.3:1)
+    out property <color> focus:         dark ? #E8946C : #A2401F;   // 2px ring
+    // identity: ONE accent, terracotta. Filled primary button + selection marker, nothing else.
+    out property <color> primary:       dark ? #E8946C : #A2401F;
+    out property <color> primary-hover: dark ? #F0A988 : #8A3418;   // NEW
+    out property <color> on-primary:    dark ? #1C1A18 : #FFFFFF;   // 7.3 / 6.4
+    out property <color> segment:       dark ? #7A7066 : #8A7E72;   // partition map, unselected (>= 3:1)
+    out property <color> track:         dark ? #3A3530 : #E3D9CC;   // NEW progress channel (decorative)
+    // status (text-safe on all surfaces; always icon + word; error never as a fill)
+    out property <color> running:       dark ? #EEE8E0 : #1F1A16;   // progress fill = ink (12.4:1 on track)
+    out property <color> success:       dark ? #82C690 : #2E6B3A;
+    out property <color> warning:       dark ? #E2B24E : #875700;
+    out property <color> error:         dark ? #F28B9C : #A3203F;   // text/outline only
+    out property <color> disabled:      dark ? #A69C92 : #6B6056;
+
+    // type: one family; mono only for sizes, hashes, log
+    out property <string> font-sans: "Figtree";
+    out property <string> font-mono: "Fira Code";
+    out property <int> fw-regular: 400;   // NEW
+    out property <int> fw-medium:  500;   // NEW
+    out property <int> fw-semi:    600;   // NEW
+    out property <int> fw-bold:    700;   // NEW view titles only
+    out property <length> fs-caption:   touch ? 13px : 12px;
+    out property <length> fs-label:     touch ? 14px : 13px;
+    out property <length> fs-body:      touch ? 16px : 14px;
+    out property <length> fs-title:     touch ? 18px : 16px;
+    out property <length> fs-view:      touch ? 24px : 22px;
+    out property <length> fs-mono:      touch ? 12px : 11px;   // log lines, hashes
+    out property <length> fs-mono-data: touch ? 13px : 12px;   // sizes in lists
+
+    // space (Slint logical px = dp on Android). Density 5: one step airier than D1.
+    out property <length> sp-1: 2px;
+    out property <length> sp-2: 4px;
+    out property <length> sp-3: 8px;
+    out property <length> sp-4: 12px;
+    out property <length> sp-5: 16px;
+    out property <length> sp-6: 24px;
+    out property <length> sp-7: 32px;
+    out property <length> sp-8: 48px;   // NEW between page regions
+
+    // sizes
+    out property <length> row-h:       touch ? 56px : 36px;
+    out property <length> row-h-dense: touch ? 24px : 20px;   // log
+    out property <length> control-h:   touch ? 48px : 34px;
+    out property <length> toolbar-h:   touch ? 64px : 56px;
+    out property <length> sidebar-w:   232px;
+    out property <length> detail-w:    360px;                 // NEW right pane (desktop)
+    out property <length> pad-x:       touch ? 16px : 12px;
+    out property <length> icon:        touch ? 22px : 18px;
+    out property <length> marker-w:    3px;                   // NEW selected-row leading marker (primary)
+    out property <length> extent-h:    touch ? 8px : 6px;     // simplified: one thin bar
+    out property <length> segment-min: 6px;
+    out property <length> segment-gap: 2px;
+
+    // radii: soft, not bubbly
+    out property <length> r-sm: 4px;    // badges, progress bar ends, inputs
+    out property <length> r-md: 8px;    // buttons, row highlight
+    out property <length> r-lg: 12px;   // dialogs, sheets
+
+    // motion: state changes only
+    in-out property <bool> reduce-motion: false;
+    out property <duration> t-press:  reduce-motion ? 0ms : 90ms;
+    out property <duration> t-in:     reduce-motion ? 0ms : 140ms;
+    out property <duration> t-out:    reduce-motion ? 0ms : 90ms;
+    out property <duration> t-sheet:  reduce-motion ? 0ms : 180ms;
+}

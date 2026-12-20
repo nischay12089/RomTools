@@ -26,24 +26,65 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn badge(self) -> &'static str {
+    /// Short type shown in the file list (copy.md §4 "Badge").
+    pub fn short(self, name: &str) -> &'static str {
         match self {
-            Kind::Zip => "zip",
+            Kind::Zip => "OTA zip",
             Kind::Payload => "payload",
-            Kind::Super => "super",
+            Kind::Super | Kind::SparseSuper => "super",
             Kind::Sparse | Kind::SparseFs => "sparse",
-            Kind::SparseSuper => "sparse super",
             Kind::Ext4 => "ext4",
             Kind::Erofs => "erofs",
             Kind::F2fs => "f2fs",
-            Kind::DatBr => "dat.br",
+            Kind::DatBr if name.ends_with(".br") => "dat.br",
+            Kind::DatBr => "dat",
             Kind::TransferList => "list",
             Kind::Chunk => "chunk",
             Kind::Zstd => "zst",
-            Kind::Boot => "boot",
+            Kind::Boot => boot_flavour(name).0,
             Kind::PartDir => "folder",
-            Kind::BootDir => "boot dir",
-            Kind::Unknown => "unknown",
+            Kind::BootDir => "boot folder",
+            Kind::Unknown => "?",
+        }
+    }
+    /// Long type for the detail panel.
+    pub fn long(self, name: &str) -> String {
+        let base = name.split('.').next().unwrap_or(name);
+        match self {
+            Kind::Zip => "OTA package".into(),
+            Kind::Payload => "Payload (payload.bin)".into(),
+            Kind::Super => "Super image".into(),
+            Kind::SparseSuper => "Super image (sparse)".into(),
+            Kind::Sparse | Kind::SparseFs => "Sparse image".into(),
+            Kind::Ext4 => "ext4 partition image".into(),
+            Kind::Erofs => "EROFS partition image".into(),
+            Kind::F2fs => "F2FS partition image".into(),
+            Kind::DatBr if name.ends_with(".br") => format!("Brotli dat image ({base}.new.dat.br)"),
+            Kind::DatBr => format!("dat image ({base}.new.dat)"),
+            Kind::TransferList => "Transfer list".into(),
+            Kind::Chunk => format!("Sparse chunk {} of a set", name.rsplit('.').next().unwrap_or("0")),
+            Kind::Zstd => "Zstandard-compressed file".into(),
+            Kind::Boot => boot_flavour(name).1.into(),
+            Kind::PartDir => "Unpacked partition folder".into(),
+            Kind::BootDir => "Unpacked boot image".into(),
+            Kind::Unknown => "Unrecognized file".into(),
+        }
+    }
+    /// One-line note under the type, or empty.
+    pub fn note(self, name: &str) -> String {
+        let base = name.split('.').next().unwrap_or(name);
+        match self {
+            Kind::Zip => "Contains payload.bin.".into(),
+            Kind::Super => "Holds system, vendor, product and the other dynamic partitions.".into(),
+            Kind::Sparse | Kind::SparseFs => "Convert to a normal image to unpack or edit it.".into(),
+            Kind::Erofs => "Read-only by design. Unpack to edit, then repack.".into(),
+            Kind::DatBr => format!("Needs {base}.transfer.list next to it."),
+            Kind::TransferList => format!("Goes with {base}.new.dat.br. Select that file instead."),
+            Kind::Chunk => "Select chunk .0 to join the whole set.".into(),
+            Kind::PartDir => "Edit files here, then repack.".into(),
+            Kind::BootDir => "Kernel, ramdisk and dtb. Edit, then repack.".into(),
+            Kind::Unknown => "RomTools can't tell what this is. You can still compress it with zstd.".into(),
+            _ => String::new(),
         }
     }
     /// A plain raw image that byte-level containers can wrap.
@@ -131,18 +172,30 @@ fn read_full(f: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
-pub fn size_str(n: u64) -> String {
-    const U: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    if n < 1024 {
-        return format!("{n} B");
+fn boot_flavour(name: &str) -> (&'static str, &'static str) {
+    let n = name.to_ascii_lowercase();
+    if n.contains("vendor_boot") {
+        ("vendor_boot", "Vendor boot image")
+    } else if n.contains("init_boot") {
+        ("init_boot", "Init boot image")
+    } else if n.contains("recovery") {
+        ("recovery", "Recovery image")
+    } else {
+        ("boot", "Boot image")
     }
+}
+
+/// Human size: 1 decimal, ".0" dropped, KB/MB/GB (1024 steps): "64 KB", "1.2 GB".
+pub fn human(n: u64) -> String {
+    const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;
     let mut i = 0;
     while v >= 1024.0 && i < U.len() - 1 {
         v /= 1024.0;
         i += 1;
     }
-    format!("{v:.2} {}", U[i])
+    let s = format!("{v:.1}");
+    format!("{} {}", s.strip_suffix(".0").unwrap_or(&s), U[i])
 }
 
 /// Exact bytes with thin-space groups: `3 671 851 008 B`.
@@ -159,29 +212,29 @@ pub fn bytes_exact(n: u64) -> String {
 }
 
 /// Detail-pane facts. Cheap reads only: payload zips are not opened here (a deflated payload.bin would be extracted).
-pub fn facts(path: &Path, kind: Kind) -> String {
+pub fn file_info(path: &Path, kind: Kind) -> String {
     let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    let mut lines = vec![path.display().to_string()];
+    let mut lines = vec![];
     if !matches!(kind, Kind::PartDir | Kind::BootDir) {
-        lines.push(format!("{} · {}", size_str(len), bytes_exact(len)));
+        lines.push(bytes_exact(len));
     }
     match kind {
         Kind::Payload => match payload::open(path) {
             Ok(p) => {
                 let parts = p.partitions();
                 let total: u64 = parts.iter().map(|x| x.size).sum();
-                lines.push(format!("{} partitions · {} unpacked", parts.len(), size_str(total)));
+                lines.push(format!("{} partitions · {} unpacked", parts.len(), human(total)));
                 lines.push(parts.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(" "));
             }
             Err(e) => lines.push(format!("cannot read payload: {e}")),
         },
-        Kind::Zip => lines.push("OTA zip · partitions are listed when you open Unpack selected".into()),
+        Kind::Zip => lines.push("Partitions are listed when you pick partitions".into()),
         Kind::Super => match lp::list_partitions(path) {
             Ok(parts) => {
                 let total: u64 = parts.iter().map(|x| x.size).sum();
-                lines.push(format!("{} partitions · {} used", parts.len(), size_str(total)));
+                lines.push(format!("{} partitions · {} used", parts.len(), human(total)));
                 for p in parts {
-                    lines.push(format!("{:<20} {:>12}  {}", p.name, size_str(p.size), p.group));
+                    lines.push(format!("{:<20} {:>12}  {}", p.name, human(p.size), p.group));
                 }
             }
             Err(e) => lines.push(format!("cannot read LP metadata: {e}")),
@@ -213,10 +266,10 @@ pub fn facts(path: &Path, kind: Kind) -> String {
             let mut h = [0u8; 28];
             if File::open(path).and_then(|mut f| f.read_exact(&mut h)).is_ok() {
                 let raw = u32le(&h, 12) as u64 * u32le(&h, 16) as u64;
-                lines.push(format!("Android sparse · {} raw · {} chunks", size_str(raw), u32le(&h, 20)));
+                lines.push(format!("Android sparse · {} raw · {} chunks", human(raw), u32le(&h, 20)));
             }
             if kind == Kind::SparseFs {
-                lines.push("Filesystem inside: convert to raw first, then unpack".into());
+                lines.push("Filesystem inside: expand first, then unpack".into());
             }
         }
         Kind::Boot => {
@@ -236,15 +289,14 @@ pub fn facts(path: &Path, kind: Kind) -> String {
                 lines.extend(t.lines().take(8).map(str::to_string));
             }
         }
-        Kind::PartDir => lines.push("Extracted partition folder · metadata in config/".into()),
+        Kind::PartDir => lines.push("Permissions and SELinux labels are in config/".into()),
         Kind::Unknown => {
             let mut h = [0u8; 16];
             let n = File::open(path).and_then(|mut f| f.read(&mut h)).unwrap_or(0);
             lines.push(format!(
-                "Unknown type · header {}",
+                "Header bytes {}",
                 h[..n].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
             ));
-            lines.push("Choose an operation manually from the tool pages.".into());
         }
         _ => {}
     }
@@ -256,8 +308,9 @@ mod tests {
     use super::*;
     #[test]
     fn formats() {
-        assert_eq!(size_str(512), "512 B");
-        assert_eq!(size_str(3 * 1024 * 1024 * 1024 + 450 * 1024 * 1024), "3.44 GiB");
+        assert_eq!(human(512), "512 B");
+        assert_eq!(human(64 * 1024), "64 KB");
+        assert_eq!(human(3 * 1024 * 1024 * 1024 + 450 * 1024 * 1024), "3.4 GB");
         assert_eq!(bytes_exact(3671851008), "3\u{2009}671\u{2009}851\u{2009}008 B");
         assert_eq!(chunk_base("super.img_sparsechunk.12"), Some("super.img_sparsechunk"));
         assert_eq!(chunk_base("super.img"), None);

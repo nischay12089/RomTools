@@ -1,49 +1,57 @@
-// RomTools design tokens (direction D1 "Workbench Ledger"). Values are measured for WCAG AA; change both columns together.
-// Fonts to bundle (OFL): IBM Plex Sans 400/500/600, JetBrains Mono 400/500.
-// Set `dark` from Palette.color-scheme (follow OS; desktop fallback dark). Set `touch` true on Android.
+// RomTools design tokens, direction D3A "Signal" (precise instrument).
+// Drop-in for rust/gui/ui/theme.slint: every existing property name kept with the same role; additions marked NEW.
+// All text pairs measured >= 4.98:1 (light) / >= 5.02:1 (dark) on bg, panel, sunken and selection.
+// Fonts to bundle (SIL OFL 1.1, static TTF): Archivo 400/500/600/700, Red Hat Mono 400.
+// Set `dark` from Palette.color-scheme (follow OS; fallback LIGHT). Set `touch` true on Android.
 export global Theme {
-    in-out property <bool> dark: true;
+    in-out property <bool> dark: false;
     in-out property <bool> touch: false;
 
-    // surfaces
-    out property <color> bg:            dark ? #0F141B : #FFFFFF;
-    out property <color> panel:         dark ? #131A23 : #F3F5F8;
-    out property <color> sunken:        dark ? #0B0F14 : #EBEEF2;
-    out property <color> selection:     dark ? #1C2A3D : #E4ECF7;
-    // text
-    out property <color> text:          dark ? #E3E8EF : #111A27;
-    out property <color> text-muted:    dark ? #A3AEBC : #4B5767;
-    out property <color> text-faint:    dark ? #8592A3 : #5D6978;
-    // lines
-    out property <color> border:        dark ? #283241 : #D3D9E1;
-    out property <color> border-strong: dark ? #5E6B80 : #7A8596;
-    out property <color> focus:         dark ? #6FA3F2 : #2F67C8;
-    // identity
-    out property <color> primary:       dark ? #9DBCEB : #1B365D;
-    out property <color> on-primary:    dark ? #0B1A2E : #FFFFFF;
-    out property <color> segment:       dark ? #55637A : #7F8DA0;
-    // status (text-safe on bg/panel/sunken/selection; always paired with icon + word)
-    out property <color> running:       dark ? #6FA8FF : #1F5FBF;
-    out property <color> success:       dark ? #4FBE73 : #1E7A3C;
-    out property <color> warning:       dark ? #E0A33A : #8A5A00;
-    out property <color> error:         dark ? #F2716A : #B42318;
-    out property <color> disabled:      dark ? #8592A3 : #5D6978;
+    // surfaces: neutral white / neutral graphite. No blue cast, no cream.
+    out property <color> bg:            dark ? #131313 : #FFFFFF;   // working area
+    out property <color> panel:         dark ? #1A1A1A : #F4F5F6;   // sidebar, detail pane, status bar
+    out property <color> sunken:        dark ? #0D0D0D : #EEEFF1;   // log, inputs
+    out property <color> selection:     dark ? #33231A : #FFE9DC;   // selected row / nav item (signal tint)
+    // text: ink
+    out property <color> text:          dark ? #EDEDED : #141518;
+    out property <color> text-muted:    dark ? #ABABAB : #4D5158;
+    out property <color> text-faint:    dark ? #959595 : #5E626A;
+    // lines: hairlines carry the structure
+    out property <color> border:        dark ? #2B2B2B : #E3E5E8;   // decorative hairlines
+    out property <color> border-strong: dark ? #727272 : #878C94;   // input outlines, >= 3.1:1
+    out property <color> focus:         dark ? #EDEDED : #141518;   // 2px ink ring, 2px offset
+    // identity: ONE signal color, international orange. Used for: primary fill, progress fill, active nav dot. Nothing else.
+    out property <color> primary:       dark ? #FF5A14 : #FF4F00;
+    out property <color> primary-hover: dark ? #FF7838 : #E64600;   // NEW
+    out property <color> on-primary:    #000000;                    // black label on orange: 6.4 / 6.7
+    out property <color> segment:       dark ? #727272 : #878C94;
+    out property <color> track:         dark ? #2E2E2E : #E3E5E8;   // NEW progress channel
+    // status (text-safe on every surface; always icon + word; error never a fill)
+    out property <color> running:       dark ? #FF8247 : #B83800;   // running text; progress fill uses primary
+    out property <color> success:       dark ? #52C474 : #1A7438;
+    out property <color> warning:       dark ? #E5A93D : #865700;
+    out property <color> error:         dark ? #FF7088 : #BE1436;
+    out property <color> disabled:      dark ? #959595 : #5E626A;
     // overlays
-    out property <color> scrim:         #00000066;
-    out property <color> shadow:        dark ? #0000003d : #0000001f;
+    out property <color> scrim:         dark ? #00000099 : #14151866;
+    out property <color> shadow:        dark ? #00000066 : #1415181a;
 
-    // type
-    in-out property <string> font-sans: "IBM Plex Sans";  // Rust swaps in a system face until the OFL fonts are bundled
-    in-out property <string> font-mono: "JetBrains Mono";
-    out property <length> fs-caption:   touch ? 12px : 11px;
-    out property <length> fs-label:     touch ? 13px : 12px;
-    out property <length> fs-body:      touch ? 14px : 13px;
-    out property <length> fs-title:     touch ? 16px : 15px;
-    out property <length> fs-view:      touch ? 20px : 18px;
-    out property <length> fs-mono:      touch ? 13px : 12px;
-    out property <length> fs-mono-data: touch ? 14px : 13px;
+    // type: one grotesk for every word; mono only in the log
+    in-out property <string> font-sans: "Archivo";
+    in-out property <string> font-mono: "Red Hat Mono";
+    out property <int> fw-regular: 400;   // NEW
+    out property <int> fw-medium:  500;   // NEW
+    out property <int> fw-semi:    600;   // NEW
+    out property <int> fw-bold:    700;   // NEW view titles only
+    out property <length> fs-caption:   touch ? 13px : 12px;
+    out property <length> fs-label:     touch ? 14px : 13px;
+    out property <length> fs-body:      touch ? 16px : 14px;
+    out property <length> fs-title:     touch ? 18px : 16px;
+    out property <length> fs-view:      touch ? 24px : 22px;
+    out property <length> fs-mono:      touch ? 12px : 12px;    // log lines
+    out property <length> fs-mono-data: touch ? 14px : 13px;    // sizes: Archivo tabular figures are fine too
 
-    // space (Slint logical px = dp on Android)
+    // space (Slint logical px = dp on Android). Density 5.
     out property <length> sp-1: 2px;
     out property <length> sp-2: 4px;
     out property <length> sp-3: 8px;
@@ -51,27 +59,29 @@ export global Theme {
     out property <length> sp-5: 16px;
     out property <length> sp-6: 24px;
     out property <length> sp-7: 32px;
+    out property <length> sp-8: 48px;   // NEW
 
     // sizes
-    out property <length> row-h:       touch ? 48px : 28px;
+    out property <length> row-h:       touch ? 56px : 36px;
     out property <length> row-h-dense: touch ? 24px : 20px;
-    out property <length> control-h:   touch ? 48px : 28px;
-    out property <length> toolbar-h:   touch ? 56px : 40px;
+    out property <length> control-h:   touch ? 48px : 34px;
+    out property <length> toolbar-h:   touch ? 64px : 52px;
     out property <length> sidebar-w:   220px;
-    out property <length> pad-x:       touch ? 16px : 8px;
-    out property <length> icon:        touch ? 20px : 16px;
-    out property <length> extent-h:    touch ? 16px : 14px;
+    out property <length> detail-w:    340px;                 // NEW
+    out property <length> pad-x:       touch ? 16px : 12px;
+    out property <length> icon:        touch ? 22px : 18px;
+    out property <length> extent-h:    touch ? 4px : 3px;     // thin precise progress line
     out property <length> segment-min: 6px;
     out property <length> segment-gap: 2px;
 
-    // radii
-    out property <length> r-sm: 2px;  // segments, progress blocks, badges
-    out property <length> r-md: 4px;  // buttons, inputs, sidebar highlight
-    out property <length> r-lg: 6px;  // dialogs, menus
+    // radii: machined, small
+    out property <length> r-sm: 3px;
+    out property <length> r-md: 6px;
+    out property <length> r-lg: 10px;
 
-    // motion (set reduce-motion from OS/settings; all durations collapse to 0)
+    // motion: state changes only
     in-out property <bool> reduce-motion: false;
-    out property <duration> t-press:  reduce-motion ? 0ms : 80ms;
+    out property <duration> t-press:  reduce-motion ? 0ms : 70ms;
     out property <duration> t-in:     reduce-motion ? 0ms : 120ms;
     out property <duration> t-out:    reduce-motion ? 0ms : 80ms;
     out property <duration> t-sheet:  reduce-motion ? 0ms : 160ms;

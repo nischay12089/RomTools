@@ -1,22 +1,26 @@
-// D1 "Workbench Ledger" components: flat, 1px rules, mono only for data.
+// D3A "Signal" components: white face, ink, hairlines, one orange signal (primary button, progress line, nav dot).
 import { Theme } from "theme.slint";
-import { Seg, OpRow, FileItem } from "state.slint";
+import { OpRow, FileItem } from "state.slint";
 
-// Operation button. primary = one per view; destructive = error outline.
-export component Btn inherits Rectangle {
+// 2px ink focus ring, 2px outside the control.
+component FocusRing inherits Rectangle {
+    x: -4px;
+    y: -4px;
+    border-width: 2px;
+    border-color: Theme.focus;
+    border-radius: Theme.r-md + 2px;
+}
+
+// The one solid button per context: orange fill, black label.
+export component PrimaryBtn inherits Rectangle {
     in property <string> text;
-    in property <bool> primary;
-    in property <bool> destructive;
     in property <bool> enabled: true;
     callback clicked;
     min-height: Theme.control-h;
+    min-width: label.preferred-width + 2 * Theme.sp-5;
     horizontal-stretch: 0;
-    min-width: max(Theme.control-h, label.preferred-width + 2 * Theme.sp-4);
     border-radius: Theme.r-md;
-    border-width: root.primary && root.enabled ? 0 : 1px;
-    border-color: !root.enabled ? Theme.border : root.destructive ? Theme.error : Theme.border-strong;
-    background: root.primary && root.enabled ? (ta.pressed ? Theme.primary.brighter(8%) : Theme.primary)
-        : ta.pressed ? Theme.selection : ta.has-hover && root.enabled ? Theme.panel : transparent;
+    background: !root.enabled ? Theme.track : ta.has-hover || ta.pressed ? Theme.primary-hover : Theme.primary;
     animate background { duration: Theme.t-press; }
     accessible-role: button;
     accessible-label: root.text;
@@ -31,265 +35,305 @@ export component Btn inherits Rectangle {
     }
     ta := TouchArea {
         enabled: root.enabled;
-        clicked => { fs.focus(); root.clicked(); }
+        clicked => { root.clicked(); }
     }
     label := Text {
         text: root.text;
         font-size: Theme.fs-body;
-        font-weight: 600;
-        color: !root.enabled ? Theme.disabled : root.primary ? Theme.on-primary : root.destructive ? Theme.error : Theme.text;
+        font-weight: Theme.fw-semi;
+        color: root.enabled ? Theme.on-primary : Theme.disabled;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    Rectangle {
-        visible: fs.has-focus;
-        border-width: 2px;
-        border-color: Theme.focus;
-        border-radius: Theme.r-md;
-    }
+    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
-// Lowercase file-type word in an outline; color is reserved for status.
-export component Badge inherits Rectangle {
+// No fill, no border. strong = next-best action (ink 500), otherwise muted.
+export component TextBtn inherits Rectangle {
     in property <string> text;
-    height: Theme.touch ? 22px : 18px;
-    width: t.preferred-width + 12px;
-    border-radius: Theme.r-sm;
-    border-width: 1px;
-    border-color: Theme.border-strong;
-    t := Text {
-        text: root.text;
-        font-family: Theme.font-mono;
-        font-size: Theme.fs-mono;
-        color: Theme.text-muted;
-    }
-}
-
-// Sidebar / bottom-nav destination.
-export component NavItem inherits Rectangle {
-    in property <string> text;
-    in property <string> shortcut;
-    in property <bool> active;
-    in property <bool> vertical;    // bottom nav: label under a selection pill
+    in property <bool> strong: true;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    in property <string> a11y-label: root.text;
     callback clicked;
-    min-height: Theme.row-h;
-    vertical-stretch: 0;
-    accessible-role: tab;
-    accessible-label: root.text;
-    accessible-item-selected: root.active;
-    accessible-action-default => { root.clicked(); }
+    min-height: Theme.touch ? 48px : 30px;
+    min-width: label.preferred-width + 2 * Theme.sp-3;
+    horizontal-stretch: 0;
+    border-radius: Theme.r-md;
+    background: ta.has-hover && root.enabled ? Theme.sunken : transparent;
+    animate background { duration: Theme.t-press; }
+    accessible-role: button;
+    accessible-label: root.a11y-label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
     forward-focus: fs;
     fs := FocusScope {
         key-pressed(e) => {
-            if e.text == " " || e.text == "\n" { root.clicked(); return accept; }
+            if root.enabled && (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
             reject
         }
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
-    hl := Rectangle {
-        x: root.vertical ? (parent.width - self.width) / 2 : Theme.sp-2;
-        y: root.vertical ? Theme.sp-2 : 0;
-        width: root.vertical ? 56px : parent.width - 2 * Theme.sp-2;
-        height: root.vertical ? 28px : parent.height;
-        border-radius: root.vertical ? 14px : Theme.r-md;
-        background: root.active ? Theme.selection : ta.has-hover ? Theme.selection.with-alpha(0.5) : transparent;
-        border-width: fs.has-focus ? 2px : 0;
-        border-color: Theme.focus;
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
     }
-    if !root.vertical : HorizontalLayout {
-        padding-left: Theme.sp-2 + Theme.pad-x + Theme.sp-1;
-        padding-right: Theme.sp-2 + Theme.pad-x;
-        Text {
-            text: root.text;
-            font-size: Theme.fs-body;
-            font-weight: root.active ? 600 : 400;
-            color: root.active ? Theme.primary : Theme.text;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.shortcut;
-            font-size: Theme.fs-caption;
-            color: Theme.text-faint;
-            vertical-alignment: center;
-            horizontal-alignment: right;
-        }
-    }
-    if root.vertical : Text {
-        y: 34px;
-        width: parent.width;
+    label := Text {
         text: root.text;
-        font-size: Theme.fs-caption;
-        font-weight: root.active ? 600 : 400;
-        color: root.active ? Theme.primary : Theme.text-muted;
+        font-size: Theme.fs-body;
+        font-weight: root.strong ? Theme.fw-medium : Theme.fw-regular;
+        color: !root.enabled ? Theme.disabled : root.danger ? Theme.error : root.strong ? Theme.text : Theme.text-muted;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
+    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
-// One operation: title + one-line description, Run on the right. Disabled rows stay focusable and read their reason.
-export component OpRowView inherits Rectangle {
+// Destructive action, used only inside the delete-project and stop-job dialogs.
+export component DangerBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+    min-height: Theme.control-h;
+    min-width: label.preferred-width + 2 * Theme.sp-5;
+    horizontal-stretch: 0;
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: root.enabled ? Theme.error : Theme.border;
+    background: ta.has-hover && root.enabled ? Theme.sunken : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: fs;
+    fs := FocusScope {
+        key-pressed(e) => {
+            if root.enabled && (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    label := Text {
+        text: root.text;
+        font-size: Theme.fs-body;
+        font-weight: Theme.fw-semi;
+        color: root.enabled ? Theme.error : Theme.disabled;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+}
+
+// Collapsible line: "More actions ▾", "Not available on Windows (3) ›", "Advanced ▸".
+export component Disclosure inherits Rectangle {
+    in property <string> text;
+    in property <string> a11y-label: root.text;
+    in property <bool> muted;
+    in-out property <bool> open;
+    min-height: Theme.touch ? 48px : 30px;
+    horizontal-stretch: 0;
+    min-width: label.preferred-width + 2 * Theme.sp-3 + 16px;
+    border-radius: Theme.r-md;
+    background: ta.has-hover ? Theme.sunken : transparent;
+    accessible-role: button;
+    accessible-label: root.a11y-label;
+    accessible-expanded: root.open;
+    accessible-expandable: true;
+    accessible-action-default => { root.open = !root.open; }
+    accessible-action-expand => { root.open = !root.open; }
+    forward-focus: fs;
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { root.open = !root.open; return accept; }
+            reject
+        }
+    }
+    ta := TouchArea { clicked => { root.open = !root.open; } }
+    Path {
+        x: label.x + label.preferred-width + Theme.sp-2;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.open ? "M 1 3 L 5 7 L 9 3" : "M 3 1 L 7 5 L 3 9";
+        stroke: root.muted ? Theme.text-muted : Theme.text;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+    label := Text {
+        x: Theme.sp-3;
+        text: root.text;
+        font-size: Theme.fs-body;
+        font-weight: root.muted ? Theme.fw-regular : Theme.fw-medium;
+        color: root.muted ? Theme.text-muted : Theme.text;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+}
+
+// One operation line in More actions / Tools. Disabled lines show the short reason instead of running.
+export component OpLine inherits Rectangle {
     in property <OpRow> op;
+    in property <bool> show-desc;
     in property <bool> busy;
     callback run(string);
-    min-height: lay.preferred-height;
-    background: fs.has-focus ? Theme.selection : transparent;
-    accessible-role: list-item;
+    min-height: max(Theme.touch ? 48px : 34px, lay.preferred-height);
+    border-radius: Theme.r-md;
+    background: ta.has-hover && root.op.enabled ? Theme.sunken : transparent;
+    accessible-role: button;
     accessible-label: root.op.title;
-    accessible-description: root.op.enabled ? root.op.desc : "Unavailable. " + root.op.reason;
+    accessible-description: root.op.enabled ? root.op.desc : root.op.reason;
     accessible-enabled: root.op.enabled && !root.busy;
     accessible-action-default => { if root.op.enabled && !root.busy { root.run(root.op.id); } }
     forward-focus: fs;
     fs := FocusScope {
         key-pressed(e) => {
-            if root.op.enabled && !root.busy && e.text == "\n" { root.run(root.op.id); return accept; }
+            if root.op.enabled && !root.busy && (e.text == " " || e.text == "\n") { root.run(root.op.id); return accept; }
             reject
         }
     }
-    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-    lay := HorizontalLayout {
-        padding-left: Theme.pad-x;
-        padding-right: Theme.pad-x;
-        padding-top: Theme.sp-3;
-        padding-bottom: Theme.sp-3;
-        spacing: Theme.sp-3;
-        VerticalLayout {
-            alignment: center;
-            spacing: Theme.sp-1;
-            Text {
-                text: root.op.title;
-                font-size: Theme.fs-body;
-                font-weight: 600;
-                color: root.op.enabled ? Theme.text : Theme.disabled;
-                wrap: word-wrap;
-            }
-            Text {
-                text: root.op.desc;
-                font-size: Theme.fs-caption;
-                color: Theme.text-muted;
-                wrap: word-wrap;
-            }
-            if !root.op.enabled : Text {
-                text: "Unavailable · " + root.op.reason;
-                font-size: Theme.fs-caption;
-                color: Theme.text-faint;
-                wrap: word-wrap;
-            }
+    ta := TouchArea {
+        enabled: root.op.enabled && !root.busy;
+        clicked => { root.run(root.op.id); }
+    }
+    lay := VerticalLayout {
+        padding-left: Theme.sp-3;
+        padding-right: Theme.sp-3;
+        padding-top: Theme.sp-2;
+        padding-bottom: Theme.sp-2;
+        alignment: center;
+        Text {
+            text: root.op.title;
+            font-size: Theme.fs-body;
+            font-weight: root.op.enabled ? Theme.fw-medium : Theme.fw-regular;
+            color: root.op.enabled ? Theme.text : Theme.text-muted;
+            wrap: word-wrap;
         }
-        VerticalLayout {
-            alignment: center;
-            Btn {
-                text: root.op.enabled ? "Run…" : "Locked";
-                enabled: root.op.enabled && !root.busy;
-                clicked => { root.run(root.op.id); }
-            }
+        if root.show-desc || !root.op.enabled : Text {
+            text: root.op.enabled ? root.op.desc : root.op.reason;
+            font-size: Theme.fs-caption;
+            color: Theme.text-faint;
+            wrap: word-wrap;
         }
     }
+    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
-// File / folder row: name (mono) · type badge · size (mono, right).
+// File list row: name · short type · size, hairline below. Two lines on touch.
 export component FileRowView inherits Rectangle {
     in property <FileItem> item;
     in property <bool> selected;
     callback activated;
-    height: root.item.header ? (Theme.touch ? 40px : 30px) : Theme.row-h;
-    background: root.item.header ? transparent : root.selected ? Theme.selection : ta.has-hover ? Theme.panel : transparent;
+    height: root.item.row == 0 ? (Theme.touch ? 48px : 40px) : root.item.row == 2 ? note.preferred-height + Theme.sp-4 : Theme.row-h;
+    background: root.item.row != 1 ? transparent : root.selected ? Theme.selection : ta.has-hover ? Theme.panel : transparent;
     accessible-role: list-item;
-    accessible-label: root.item.header ? root.item.name : root.item.name + ", " + root.item.kind + ", " + root.item.size;
+    accessible-label: root.item.row == 1 ? root.item.name + ", " + root.item.kind + ", " + root.item.size : root.item.name;
     accessible-item-selected: root.selected;
-    accessible-action-default => { if !root.item.header { root.activated(); } }
+    accessible-action-default => { if root.item.row == 1 { root.activated(); } }
     ta := TouchArea {
-        enabled: !root.item.header;
+        enabled: root.item.row == 1;
         clicked => { root.activated(); }
     }
-    if root.item.header : Text {
-        x: Theme.pad-x;
-        y: parent.height - self.height - Theme.sp-2;
-        text: root.item.name;
-        font-size: Theme.fs-label;
-        font-weight: 500;
-        color: Theme.text-muted;
+    if root.item.row == 0 : Rectangle {
+        Text {
+            x: Theme.pad-x;
+            y: parent.height - self.height - Theme.sp-3;
+            text: root.item.name;
+            font-size: Theme.fs-label;
+            font-weight: Theme.fw-semi;
+            color: Theme.text;
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
     }
-    if !root.item.header : HorizontalLayout {
+    note := Text {
+        visible: root.item.row == 2;
+        x: Theme.pad-x;
+        width: parent.width - 2 * Theme.pad-x;
+        text: root.item.row == 2 ? root.item.name : "";
+        font-size: Theme.fs-caption;
+        color: Theme.text-faint;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    if root.item.row == 1 && !Theme.touch : HorizontalLayout {
         padding-left: Theme.pad-x;
         padding-right: Theme.pad-x;
-        spacing: Theme.sp-3;
+        spacing: Theme.sp-4;
         Text {
             text: root.item.name;
-            font-family: Theme.font-mono;
-            font-size: Theme.fs-mono-data;
-            font-weight: 500;
+            font-size: Theme.fs-body;
+            font-weight: root.selected ? Theme.fw-semi : Theme.fw-regular;
             color: Theme.text;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
         }
-        VerticalLayout {
-            alignment: center;
-            Badge { text: root.item.kind; }
+        Text {
+            width: 96px;
+            text: root.item.kind;
+            font-size: Theme.fs-label;
+            color: Theme.text-muted;
+            vertical-alignment: center;
         }
         Text {
-            min-width: Theme.touch ? 76px : 88px;
+            width: 72px;
             text: root.item.size;
-            font-family: Theme.font-mono;
-            font-size: Theme.fs-mono-data;
+            font-size: Theme.fs-label;
             color: Theme.text-muted;
             vertical-alignment: center;
             horizontal-alignment: right;
         }
     }
-    if !root.item.header : Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    if root.item.row == 1 && Theme.touch : VerticalLayout {
+        padding-left: Theme.pad-x;
+        padding-right: Theme.pad-x;
+        alignment: center;
+        spacing: Theme.sp-1;
+        Text {
+            text: root.item.name;
+            font-size: Theme.fs-body;
+            font-weight: root.selected ? Theme.fw-semi : Theme.fw-regular;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.kind + " · " + root.item.size;
+            font-size: Theme.fs-caption;
+            color: Theme.text-muted;
+        }
+    }
+    if root.item.row == 1 : Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
 
-// Signature: the extent bar. Partition map at rest, progress while running (64 equal blocks for single-file ops).
-export component ExtentBar inherits Rectangle {
-    in property <[Seg]> segs;
+// Thin progress line: track + orange fill.
+export component ProgressLine inherits Rectangle {
+    in property <float> value;
+    in property <bool> active;
     height: Theme.extent-h;
-    background: Theme.bg;
+    background: root.active ? Theme.track : transparent;
     accessible-role: progress-indicator;
-    HorizontalLayout {
-        spacing: Theme.segment-gap;
-        for s in root.segs : Rectangle {
-            horizontal-stretch: s.weight;
-            min-width: root.segs.length > 32 ? 1px : Theme.segment-min;
-            preferred-width: 0px;
-            border-radius: Theme.r-sm;
-            background: s.state == 1 ? Theme.running : s.state == 4 ? Theme.success : s.state == 3 ? Theme.error : s.state == 5 ? Theme.segment : transparent;
-            border-width: s.state == 0 || s.state == 2 ? 1px : 0;
-            border-color: s.state == 2 ? Theme.running : Theme.border-strong;
-            Rectangle {
-                x: 0;
-                width: s.state == 2 ? parent.width * clamp(s.fill, 0, 1) : 0;
-                background: Theme.running;
-                border-radius: Theme.r-sm;
-            }
-        }
+    accessible-value: round(root.value * 100) + "%";
+    Rectangle {
+        x: 0;
+        width: root.active ? parent.width * clamp(root.value, 0, 1) : 0;
+        background: Theme.primary;
     }
 }
 
-// Section title inside a pane.
-export component Title inherits Text {
+export component Heading inherits Text {
     font-size: Theme.fs-title;
-    font-weight: 600;
+    font-weight: Theme.fw-semi;
     color: Theme.text;
+    wrap: word-wrap;
     accessible-role: text;
 }
 
-// Mono path well (sunken), selectable for copy.
-export component PathWell inherits Rectangle {
-    in property <string> text;
-    background: Theme.sunken;
-    border-radius: Theme.r-md;
-    min-height: Theme.control-h;
-    HorizontalLayout {
-        padding-left: Theme.sp-3;
-        padding-right: Theme.sp-3;
-        TextInput {
-            text: root.text;
-            read-only: true;
-            font-family: Theme.font-mono;
-            font-size: Theme.fs-mono;
-            color: Theme.text;
-            vertical-alignment: center;
-            single-line: true;
-        }
-    }
+export component Body inherits Text {
+    font-size: Theme.fs-body;
+    color: Theme.text-muted;
+    wrap: word-wrap;
 }

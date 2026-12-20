@@ -1,34 +1,32 @@
-// App state shared by every screen. Rust owns the data (src/lib.rs); Slint only renders and calls back.
+// App state shared by every screen. Rust owns the data and every user-facing string from core/ops
+// (src/ops.rs, src/detect.rs, src/lib.rs); the fixed labels live in the .slint screens.
 
 export struct FileItem {
-    header: bool,       // section header row ("Input", "Partition folders", "Output")
+    row: int,           // 0 section heading, 1 file/folder, 2 empty-section line
     name: string,
-    path: string,
-    kind: string,       // badge word: payload, super, sparse, ext4, erofs, f2fs, dat.br, zst, boot, chunk, folder, unknown
-    size: string,
+    kind: string,       // short friendly type ("OTA zip", "ext4", "boot folder")
+    size: string,       // "1.2 GB" or "5 items"
 }
 
 export struct OpRow {
     id: string,
-    group: string,
     title: string,
     desc: string,
     enabled: bool,
-    reason: string,     // "Needs <what> · Works on <where>", empty when enabled
+    reason: string,     // short reason when unavailable; long reason in Settings › What works here
+}
+
+export struct ToolGroup {
+    title: string,
+    subtitle: string,
+    ops: [OpRow],
+    na: [OpRow],
 }
 
 export struct LogLine {
     time: string,
     level: string,      // INFO / WARN / ERROR
     msg: string,
-}
-
-// Extent bar segment. state: 0 pending, 1 done, 2 current, 3 failed, 4 success, 5 idle
-export struct Seg {
-    label: string,
-    weight: float,
-    state: int,
-    fill: float,
 }
 
 export struct CheckItem {
@@ -41,72 +39,92 @@ export struct Field {
     label: string,
     value: string,
     hint: string,
+    advanced: bool,
 }
 
 export global AppState {
-    // navigation: 0 Workspace, 1 Firmware, 2 Partitions, 3 Containers, 4 Boot, 5 Metadata & Scripts, 6 Settings, 7 More
+    // 0 Files, 1 Tools, 2 Settings
     in-out property <int> page: 0;
     in property <string> platform: "Windows";
+    in property <string> platform-word: "Windows";
+    // 0 main, 1 Android storage screen, 2 desktop first run (projects folder)
+    in property <int> screen: 0;
+    in property <string> storage-msg;       // Android storage screen: extra line after returning from Settings
+    in property <bool> storage-retry;
+    in property <bool> app-storage;         // Android: projects are in app storage (banner)
 
-    // workspace / projects
+    // projects
     in property <string> workspace-path;
     in property <[string]> projects;
     in property <int> project-index: -1;
     in property <string> project-name;
     in property <[FileItem]> files;
+    in property <int> input-count;
     in-out property <int> selected: -1;
-    in property <string> facts;             // detail pane text for the selected item (mono)
-    in property <string> selected-name;
-    in property <string> selected-kind;
-    in property <[OpRow]> file-ops;         // operations valid for the selected item
-    in property <[OpRow]> page-ops;         // operations of the current tool page
-    in property <[OpRow]> all-ops;          // Settings > Feature availability
-    in property <string> notice;            // one-line banner (errors from project actions, storage fallback)
 
-    // operation sheet
+    // detail panel
+    in property <string> sel-name;
+    in property <string> sel-type;
+    in property <string> sel-facts;         // "4 GB · in Input"
+    in property <string> sel-note;
+    in property <string> sel-path;
+    in property <string> sel-info;          // Show file info
+    in property <bool> sel-output;          // Output rows: primary is Show in folder
+    in property <bool> sel-unknown;
+    in property <bool> has-primary;
+    in property <OpRow> primary;
+    in property <[OpRow]> more-ops;
+    in property <[OpRow]> na-ops;
+
+    in property <[ToolGroup]> tool-groups;
+    in property <[OpRow]> all-ops;          // Settings › What works here (unavailable only)
+    in property <string> notice;            // one-line message (project errors, toasts)
+
+    // operation dialog
     in-out property <bool> sheet-open;
     in property <string> sheet-title;
-    in property <string> sheet-desc;
+    in property <string> sheet-button;
     in property <[string]> sheet-inputs;
     in-out property <int> sheet-input-index;
     in property <bool> sheet-has-input: true;
     in property <[Field]> sheet-fields;
+    in property <bool> sheet-has-advanced;
     in property <string> sheet-choice-label;
     in property <[string]> sheet-choices;
     in-out property <int> sheet-choice;
     in property <string> sheet-checks-label;
     in property <[CheckItem]> sheet-checks;
-    in property <string> sheet-dest;
+    in property <string> sheet-dest;        // "Saves to: Output › boot.img"
+    in property <string> sheet-dest-full;
+    in property <string> sheet-off-option;  // disabled option + reason
     in property <string> sheet-preflight;
     in property <bool> sheet-can-run;
 
-    // running operation
+    // status bar: 0 hidden, 1 running, 2 done, 3 failed, 4 stopped
+    in property <int> status: 0;
+    in property <string> status-lead;       // bold part: "Extracting vendor" / "Done in 13 s" / "Failed"
+    in property <string> status-text;
+    in property <float> progress;
     in property <bool> running;
-    in property <string> op-title;
-    in property <string> op-line;           // "stage · 1.38 / 3.42 GiB · 96.10 MiB/s · 00:21 left"
-    in property <string> op-status;         // Running / Done / Failed / Cancelled
-    in property <string> op-result;         // result card text
-    in property <[Seg]> segs;
     in property <[LogLine]> log;
-    in-out property <bool> log-open: true;
+    in-out property <bool> log-open;
     in-out property <bool> confirm-cancel;
-    in-out property <bool> op-sheet-open;   // Android: operation sheet (progress + log)
+    in property <string> cancel-title;
+    in property <string> cancel-body;
 
     // dialogs
     in-out property <bool> new-project-open;
     in-out property <bool> delete-project-open;
     in property <string> dialog-error;
 
-    // Android storage gate: 0 ok, 1 needs All-files access
-    in property <int> storage-state: 0;
-
     callback navigate(int);
     callback select-file(int);
     callback refresh();
-    callback open-folder(string);
+    callback open-folder(string);           // "input", "project", "selected", "result", "logs"
     callback pick-project(int);
     callback create-project(string);
     callback delete-project(string);
+    callback primary-action();
     callback open-op(string);
     callback sheet-input-changed(int);
     callback field-edited(int, string);
@@ -115,9 +133,9 @@ export global AppState {
     callback choice-changed(int);
     callback run-op();
     callback cancel-op();
-    callback copy-log();
+    callback retry();
+    callback select-result();
     callback set-workspace(string);
     callback grant-storage();
-    callback recheck-storage();
     callback use-app-storage();
 }

@@ -40,3 +40,10 @@
 - GUI (Opus native specialist): Slint app wired to core. Payload extract, super unpack (raw/sparse/chunk/zstd/dat.br) + repack, incremental dynamic, dat.br to/from raw, sparse to/from raw, sparsechunk, zstd, ext4/erofs unpack, boot unpack/repack, projects. Progress + cancel on a worker thread. 13 Tier B/C ops are shown disabled with reasons. Desktop verified (real zstd job); the APK builds and launches, but the on-screen Android check is pending (phone locked). JNI storage-grant code added, untested.
 - `fsmeta::default_context` implemented (head): bin/xbin to the configured exec label, vendor/odm(+dlkm) to `vendor_file`, everything else to `system_file`. Test added.
 - User feedback: the UI is too technical/complicated and looks generic, so a redesign is in progress (`design/simplify.md` done; new direction D2 and copy deck in progress).
+
+## 2026-12-20 — Milestone 5: GUI redesign ("Signal")
+
+- User rejected D1 (generic navy/mono) and D2 "Paper & Kiln", and chose direction A, now D3A "Signal": white/ink, one orange signal `#FF4F00` in 3 places, charcoal dark mode, Archivo + Red Hat Mono (bundled, OFL).
+- Simplified IA (`design/simplify.md`): 3 destinations (Files/Tools/Settings). One primary action per file, plus "More actions" and a collapsed "Not available". Details and log are hidden by default.
+- Plain-language copy deck (`design/copy.md`) applied to all strings.
+- Android: the APK runs on device and All files access was granted by the user. Known issues being fixed: status-bar overlap (fix built, not yet installed because the phone is disconnected), stray nav indicator, one ambiguous disabled label.

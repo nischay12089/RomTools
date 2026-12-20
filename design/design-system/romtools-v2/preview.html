@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>RomTools D2 preview: Paper &amp; Kiln</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fira+Code&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#FBF7F1;--panel:#F3EDE4;--sunken:#F0E9DF;--sel:#F4E2D6;--text:#1F1A16;--muted:#5F564E;--faint:#6B6056;--border:#E6DED3;--primary:#A2401F;--hover:#8A3418;--onp:#FFFFFF;--track:#E3D9CC;--run:#1F1A16;--ok:#2E6B3A;--err:#A3203F}
+.dark{--bg:#1C1A18;--panel:#24211E;--sunken:#161412;--sel:#3A2B23;--text:#EEE8E0;--muted:#B5ACA2;--faint:#A69C92;--border:#34302B;--primary:#E8946C;--hover:#F0A988;--onp:#1C1A18;--track:#3A3530;--run:#EEE8E0;--ok:#82C690;--err:#F28B9C}
+*{box-sizing:border-box;margin:0}
+body{font:400 14px/1.4 Figtree,sans-serif;color:var(--text);background:var(--bg);height:100vh;display:grid;grid-template-columns:232px 1fr 360px;grid-template-rows:1fr auto}
+.mono{font-family:"Fira Code",monospace}
+aside{grid-row:1/3;background:var(--panel);padding:20px 12px;display:flex;flex-direction:column;gap:2px}
+.proj{padding:0 12px 20px;display:flex;justify-content:space-between;align-items:baseline}
+.proj b{font-weight:600;font-size:16px}
+.nav{height:36px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;color:var(--text);font-weight:500;position:relative}
+.nav svg{width:18px;height:18px;stroke:var(--muted)}
+.nav.on{background:var(--sel);font-weight:600}.nav.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--primary)}
+.nav.on svg{stroke:var(--primary)}
+.spacer{flex:1}
+.tb{background:none;border:0;font:500 14px Figtree;color:var(--text);padding:6px 10px;border-radius:8px;cursor:pointer}
+.tb:hover{background:var(--sel)}.tb.next{color:var(--primary);font-weight:600}.tb.danger{color:var(--err)}
+main{padding:28px 32px;overflow:auto}
+.head{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}.head h1{font-size:22px;font-weight:700;flex:1}
+h2{font-size:13px;font-weight:500;color:var(--muted);margin:24px 0 4px 12px}
+.row{height:36px;display:grid;grid-template-columns:1fr 160px 90px;align-items:center;padding:0 12px;border-radius:8px;position:relative}
+.row:hover{background:var(--panel)}.row.on{background:var(--sel);font-weight:600}
+.row.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--primary)}
+.row .n{font-weight:500}.row.on .n{font-weight:600}.row .k{color:var(--muted);font-weight:400}.row .s{color:var(--faint);text-align:right;font-size:12px}
+section.detail{padding:28px 28px;background:var(--panel);display:flex;flex-direction:column;gap:14px}
+.detail h3{font-size:16px;font-weight:600}.detail p{color:var(--muted)}
+.btn{height:34px;border:0;border-radius:8px;background:var(--primary);color:var(--onp);font:600 14px Figtree;padding:0 16px;cursor:pointer;align-self:flex-start}
+.btn:hover{background:var(--hover)}
+.others{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-left:-10px}
+details{color:var(--muted);font-size:13px}details summary{cursor:pointer;font-weight:500}
+details dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin-top:8px}details dd{color:var(--faint);font-size:12px;word-break:break-all}
+footer{grid-column:2/4;background:var(--panel);border-top:1px solid var(--border);padding:14px 32px;display:grid;grid-template-columns:1fr auto;gap:8px 24px;align-items:center}
+.job b{font-weight:600}.job span{color:var(--muted)}
+.bar{grid-column:1;height:6px;border-radius:4px;background:var(--track);overflow:hidden}.bar i{display:block;height:100%;width:42%;background:var(--run)}
+.acts{grid-row:1/3;grid-column:2;display:flex;gap:4px}
+.toggle{position:fixed;right:12px;top:8px;font:500 12px Figtree;color:var(--muted);background:none;border:0;cursor:pointer}
+</style></head>
+<body>
+<button class="toggle" onclick="document.documentElement.classList.toggle('dark')">Light / dark</button>
+<aside>
+  <div class="proj"><b>miui_alioth</b><button class="tb">Switch</button></div>
+  <div class="nav on"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Files</div>
+  <div class="nav"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16"/></svg>Firmware</div>
+  <div class="nav"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/></svg>Partitions</div>
+  <div class="nav"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>Convert</div>
+  <div class="nav"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4"/></svg>Boot image</div>
+  <div class="nav"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Advanced</div>
+  <div class="spacer"></div>
+  <div class="nav">Settings</div>
+</aside>
+<main>
+  <div class="head"><h1>Files</h1><button class="tb">Add file</button><button class="tb">Open folder</button></div>
+  <h2>Input</h2>
+  <div class="row"><span class="n">boot.img</span><span class="k">boot image</span><span class="s mono">64 KiB</span></div>
+  <div class="row"><span class="n">odm.new.dat.br</span><span class="k">compressed (brotli)</span><span class="s mono">120 KiB</span></div>
+  <div class="row"><span class="n">odm.transfer.list</span><span class="k">transfer list</span><span class="s mono">12 B</span></div>
+  <div class="row"><span class="n">product.img.zst</span><span class="k">compressed (zstd)</span><span class="s mono">300 KiB</span></div>
+  <div class="row on"><span class="n">super.img</span><span class="k">super image</span><span class="s mono">1.00 MiB</span></div>
+  <div class="row"><span class="n">super.img_sparsechunk.0</span><span class="k">sparse chunk</span><span class="s mono">512 KiB</span></div>
+  <div class="row"><span class="n">system.img</span><span class="k">ext4 image</span><span class="s mono">3.00 MiB</span></div>
+  <div class="row"><span class="n">vendor.img</span><span class="k">erofs image</span><span class="s mono">2.00 MiB</span></div>
+  <div class="row"><span class="n">vendor_bin.img</span><span class="k">unknown</span><span class="s mono">200 MiB</span></div>
+  <h2>Output</h2>
+  <div class="row"><span class="n">boot.img</span><span class="k">boot image</span><span class="s mono">64 KiB</span></div>
+  <div class="row"><span class="n">vendor_bin.img.zst</span><span class="k">compressed (zstd)</span><span class="s mono">50.0 MiB</span></div>
+</main>
+<section class="detail">
+  <h3>super.img</h3>
+  <p>A super image holding the dynamic partitions (system, vendor, product, odm).</p>
+  <button class="btn">Unpack partitions</button>
+  <div class="others">
+    <button class="tb">Unpack one partition</button>
+    <button class="tb">Convert to sparse</button>
+    <button class="tb">More options</button>
+  </div>
+  <details><summary>Details</summary><dl>
+    <dt>Location</dt><dd class="mono">input/super.img</dd>
+    <dt>Size</dt><dd class="mono">1 048 576 B</dd>
+    <dt>Format</dt><dd>raw, metadata v10.2</dd></dl></details>
+</section>
+<footer>
+  <div class="job"><b>Unpacking super.img</b> <span>Step 2 of 4, extracting system</span> <span class="mono" style="font-size:12px;color:var(--faint)">1.4 of 3.4 GiB</span></div>
+  <div class="bar"><i></i></div>
+  <div class="acts"><button class="tb">Log</button><button class="tb danger">Cancel</button></div>
+</footer>
+</body></html>
