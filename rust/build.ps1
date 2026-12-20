@@ -9,6 +9,8 @@ if (-not (Test-Path "$tools\dlltool.exe")) {
     New-Item -ItemType Directory -Force $tools | Out-Null
     Copy-Item $src.FullName "$tools\dlltool.exe"
 }
+# GNU ld + llvm-dlltool mislinks duplicate Windows imports (0xc0000005 at startup); link with rust-lld instead.
+$env:COMPILER_PATH = "$tools\lld"
 $rest = $env:PATH -split ';' | Where-Object { $_ -notmatch 'MinGW' }
 $env:PATH = (@($tools) + $rest) -join ';'
 Set-Location $PSScriptRoot

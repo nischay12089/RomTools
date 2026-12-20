@@ -19,3 +19,11 @@
 - Design: brief, shape (IA: 6 destinations + Settings), direction D1 "Workbench Ledger", Slint theme tokens, diagrams (IA map, desktop + Android layouts, unpack-repack flow) in `design/`.
 - Decision: Android uses All-files access, workspace `/sdcard/RomTools` (sideload, not Play Store).
 - `PARITY.md`: Tier C is now "visible but disabled".
+
+## 2026-12-19 — Milestone 2: ext4/erofs readers + GUI build pipeline
+
+- `ext4.rs` / `erofs.rs` (Opus): pure-Rust extract with fs_config/file_contexts/symlinks via fsmeta. ext4: extents, block maps, inline data, htree, xattrs. erofs: plain, inline, chunked, compressed (LZ4, LZMA, deflate, zstd). Case collisions and Windows-reserved names are renamed and reported.
+- Verified against 16 real mkfs.erofs/mkfs.ext4 images (opt-in test, `ROMTOOLS_REALIMG`). Unsupported, with clear errors: erofs fragments/48-bit/multi-device, ext4 META_BG.
+- GUI pipeline (Opus): Slint hello-world builds for Windows (GNU + rust-lld) and as an Android APK via cargo-apk 0.10 (NDK 29, arm64, minSdk 28, MANAGE_EXTERNAL_STORAGE). The APK installed and launched on a real device without crashing. See `docs/BUILD.md` and `rust/build-android.ps1`.
+- `build.ps1`: links with rust-lld (GNU ld + llvm-dlltool mislinked duplicate imports, causing a startup crash).
+- `Cargo.toml`: dev profile uses line-tables-only debuginfo (the debug build was 4.7 GB on a nearly full disk).

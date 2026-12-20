@@ -7,6 +7,10 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
+# Full debuginfo made target/debug ~5 GB on a nearly full disk; line tables keep panic locations.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

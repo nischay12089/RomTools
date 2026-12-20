@@ -1,0 +1,28 @@
+import { Button, VerticalBox } from "std-widgets.slint";
+
+export component AppWindow inherits Window {
+    title: "RomTools";
+    preferred-width: 360px;
+    preferred-height: 240px;
+
+    in-out property <string> status: "Core not called yet";
+    callback ping-core();
+
+    VerticalBox {
+        alignment: center;
+        Text {
+            text: "RomTools";
+            font-size: 28px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.status;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Button {
+            text: "Ping core";
+            clicked => { root.ping-core(); }
+        }
+    }
+}
