@@ -48,7 +48,19 @@ fn escape_regex(s: &str) -> String {
     out
 }
 
+/// Reject entries whose fields would inject or garble manifest lines: control characters
+/// anywhere, and ` -> ` in a symlink path (read_symlinks splits at the first one) or target.
+pub(crate) fn check(e: &Entry) -> io::Result<()> {
+    let ctl = |s: &str| s.chars().any(char::is_control);
+    let bad_link = e.symlink.as_deref().is_some_and(|t| ctl(t) || t.contains(" -> ") || e.path.contains(" -> "));
+    if ctl(&e.path) || e.context.as_deref().is_some_and(ctl) || bad_link {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("unsafe name, context or symlink target for {:?}", e.path)));
+    }
+    Ok(())
+}
+
 pub fn write(config_dir: &Path, part: &str, entries: &[Entry]) -> io::Result<()> {
+    entries.iter().try_for_each(check)?;
     std::fs::create_dir_all(config_dir)?;
     let mut fc = BufWriter::new(std::fs::File::create(fs_config_path(config_dir, part))?);
     let mut ctx = BufWriter::new(std::fs::File::create(file_contexts_path(config_dir, part))?);
@@ -70,6 +82,17 @@ pub fn write(config_dir: &Path, part: &str, entries: &[Entry]) -> io::Result<()>
     fc.flush()?;
     ctx.flush()?;
     sl.flush()
+}
+
+/// SELinux type label for a path that has no recorded context (a file the user added after
+/// extracting). `part` is the partition (e.g. "vendor"), `path` is partition-relative with a
+/// leading '/'. `bin_default` comes from romtools.conf: `vendor_odm_bin_contexts_def` for
+/// vendor/odm, `other_bin_contexts_def` otherwise. Returns the type only, e.g. "vendor_file";
+/// the caller wraps it as `u:object_r:<type>:s0`.
+pub fn default_context(part: &str, path: &str, bin_default: &str) -> String {
+    // TODO(human): pick the label from the partition and the path.
+    let _ = (part, path, bin_default);
+    todo!()
 }
 
 /// Read back the symlink manifest as (path, target) pairs.
@@ -106,5 +129,21 @@ mod tests {
         let ctx = std::fs::read_to_string(file_contexts_path(d.path(), "vendor")).unwrap();
         assert!(ctx.contains("/vendor/bin/a\\.b u:object_r:vendor_file:s0"));
         assert_eq!(read_symlinks(d.path(), "vendor").unwrap(), vec![("/lib".into(), "/system/lib".into())]);
+    }
+
+    #[test]
+    fn rejects_line_injection() {
+        let d = tempfile::tempdir().unwrap();
+        let ok = Entry { path: "/a".into(), uid: 0, gid: 0, mode: 0o644, capabilities: None, context: None, symlink: None };
+        let cases = [
+            Entry { path: "/a\n/b 0 0 0777".into(), ..ok.clone() },
+            Entry { context: Some("u:r:x:s0\n/evil u:r:y:s0".into()), ..ok.clone() },
+            Entry { symlink: Some("x -> y".into()), ..ok.clone() },
+            Entry { path: "/a -> b".into(), symlink: Some("t".into()), ..ok.clone() },
+        ];
+        for e in cases {
+            assert_eq!(write(d.path(), "p", &[e.clone()]).unwrap_err().kind(), io::ErrorKind::InvalidData, "{e:?}");
+        }
+        write(d.path(), "p", &[ok]).unwrap();
     }
 }

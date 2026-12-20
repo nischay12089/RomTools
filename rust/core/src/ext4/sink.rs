@@ -80,7 +80,8 @@ pub(crate) fn le(b: &[u8], o: usize, n: usize) -> io::Result<u64> {
 
 /// Validate an on-disk name. Names that could escape the output dir are corrupt images.
 pub(crate) fn name(raw: &[u8]) -> io::Result<String> {
-    if raw.is_empty() || raw == b"." || raw == b".." || raw.contains(&b'/') || raw.contains(&0) {
+    // control chars (\n etc.) would inject lines into fs_config/file_contexts
+    if raw.is_empty() || raw == b"." || raw == b".." || raw.iter().any(|&b| b == b'/' || b < 0x20 || b == 0x7f) {
         return Err(bad(format!("invalid file name {:?}", String::from_utf8_lossy(raw))));
     }
     Ok(String::from_utf8_lossy(raw).into_owned())
@@ -181,11 +182,27 @@ impl<'a> Sink<'a> {
         });
     }
 
-    pub fn finish(mut self, config_dir: &Path, part: &str) -> io::Result<ExtractReport> {
+    pub fn finish(&mut self, config_dir: &Path, part: &str) -> io::Result<ExtractReport> {
         self.entries.sort_by(|a, b| a.path.cmp(&b.path));
         fsmeta::write(config_dir, part, &self.entries)?;
-        Ok(self.report)
+        Ok(std::mem::take(&mut self.report))
     }
+}
+
+/// Run one extraction into `out_dir`. On any error (incl. cancel) an `out_dir` this call
+/// created is removed again; a pre-existing one is kept (only the partial file is dropped).
+pub(crate) fn run<T>(
+    out_dir: &Path,
+    p: &mut dyn Progress,
+    total: u64,
+    f: impl FnOnce(&mut Sink<'_>) -> io::Result<T>,
+) -> io::Result<T> {
+    let fresh = !out_dir.exists();
+    let r = Sink::new(out_dir, p, total).and_then(|mut s| f(&mut s));
+    if r.is_err() && fresh {
+        let _ = std::fs::remove_dir_all(out_dir);
+    }
+    r
 }
 
 #[cfg(test)]
@@ -208,7 +225,7 @@ mod tests {
 
     #[test]
     fn names_and_collisions() {
-        assert!(name(b"..").is_err() && name(b"a/b").is_err() && name(b"").is_err());
+        assert!(name(b"..").is_err() && name(b"a/b").is_err() && name(b"").is_err() && name(b"a\nb").is_err());
         let d = tempfile::tempdir().unwrap();
         let mut p = crate::progress::Silent;
         let mut s = Sink::new(d.path(), &mut p, 0).unwrap();

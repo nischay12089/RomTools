@@ -1,12 +1,13 @@
 //! payload.bin / OTA.zip extraction (replaces the prebuilt `payload` dumper).
 //! Format: AOSP update_engine `update_metadata.proto`, payload v2, full OTAs only.
 
-use crate::progress::{cancelled, Progress};
+use crate::progress::{cancelled, Capped, Progress};
 use prost::Message;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc;
 
@@ -69,6 +70,11 @@ const DISCARD: i32 = 7;
 const REPLACE_XZ: i32 = 8;
 // Newer AOSP only (not in LineageOS 22.1's proto); a wrong guess fails on the zstd magic, not silently.
 const REPLACE_ZSTD: i32 = 14;
+
+/// Larger than any real partition; bounds set_len/seek offsets from a forged manifest.
+const MAX_PART: u64 = 256 << 30;
+/// Largest data one operation may carry or decompress to (full OTAs use 2 MiB chunks).
+const MAX_OP: u64 = 256 << 20;
 
 const HEADER_LEN: u64 = 24; // magic + u64 version + u64 manifest_size + u32 metadata_signature_size
 
@@ -150,9 +156,18 @@ fn from_zip(path: &Path) -> io::Result<(PathBuf, u64, Option<PathBuf>)> {
     if e.compression() == zip::CompressionMethod::Stored {
         return Ok((path.to_path_buf(), e.data_start(), None));
     }
-    let tmp = path.with_extension("payload.bin.tmp");
-    let r = File::create(&tmp).and_then(|mut out| io::copy(&mut e, &mut out));
-    if let Err(err) = r {
+    // Unique name + create_new: never truncate (or later delete) a file we did not create.
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let (mut out, tmp) = loop {
+        let tmp = path.with_extension(format!("payload-{}-{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
+        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => break (f, tmp),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    if let Err(err) = io::copy(&mut e, &mut out) {
+        drop(out);
         let _ = fs::remove_file(&tmp);
         return Err(err);
     }
@@ -163,24 +178,30 @@ fn op_supported(t: i32) -> bool {
     matches!(t, REPLACE | REPLACE_BZ | REPLACE_XZ | REPLACE_ZSTD | ZERO | DISCARD)
 }
 
-fn decompress(t: i32, blob: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+/// Decompress into `out`, failing as soon as the output would exceed `want` bytes.
+fn decompress(t: i32, blob: &[u8], want: usize, out: &mut Vec<u8>) -> io::Result<()> {
+    let mut w = Capped { out, cap: want };
     match t {
         REPLACE_BZ => {
-            bzip2::read::MultiBzDecoder::new(blob).read_to_end(out)?;
+            io::copy(&mut bzip2::read::MultiBzDecoder::new(blob), &mut w)?;
         }
-        REPLACE_XZ => lzma_rs::xz_decompress(&mut &blob[..], out).map_err(|e| bad(format!("xz: {e:?}")))?,
+        REPLACE_XZ => lzma_rs::xz_decompress(&mut &blob[..], &mut w).map_err(|e| bad(format!("xz: {e:?}")))?,
         REPLACE_ZSTD => {
             // StreamingDecoder stops after one frame; loop for concatenated frames
             let mut s = blob;
             while !s.is_empty() {
-                ruzstd::decoding::StreamingDecoder::new(&mut s)
-                    .map_err(|e| bad(format!("zstd: {e}")))?
-                    .read_to_end(out)?;
+                let mut d = ruzstd::decoding::StreamingDecoder::new(&mut s).map_err(|e| bad(format!("zstd: {e}")))?;
+                io::copy(&mut d, &mut w)?;
             }
         }
         _ => unreachable!("checked by op_supported"),
     }
     Ok(())
+}
+
+/// Byte offset just past extent `e`, or None on overflow.
+fn ext_end(e: &Extent, bs: u64) -> Option<u64> {
+    e.start_block.checked_add(e.num_blocks)?.checked_mul(bs)
 }
 
 fn write_extents(out: &mut File, ext: &[Extent], bs: u64, mut data: &[u8]) -> io::Result<()> {
@@ -202,7 +223,7 @@ impl Payload {
     fn part_size(&self, u: &PartitionUpdate) -> u64 {
         match &u.new_partition_info {
             Some(i) if i.size > 0 => i.size,
-            _ => u.operations.iter().flat_map(|o| &o.dst_extents).map(|e| (e.start_block + e.num_blocks) * self.block_size).max().unwrap_or(0),
+            _ => u.operations.iter().flat_map(|o| &o.dst_extents).map(|e| ext_end(e, self.block_size).unwrap_or(u64::MAX)).max().unwrap_or(0),
         }
     }
 
@@ -234,6 +255,8 @@ impl Payload {
                 .collect::<io::Result<_>>()?,
         };
         // Check everything before writing anything, so no half-written images are left.
+        let file_len = fs::metadata(&self.file)?.len();
+        let mut names = HashSet::new();
         for u in &sel {
             if let Some(o) = u.operations.iter().find(|o| !op_supported(o.r#type)) {
                 return Err(io::Error::new(
@@ -241,6 +264,11 @@ impl Payload {
                     format!("{}: incremental OTA not supported (operation type {})", u.partition_name, o.r#type),
                 ));
             }
+            let name = crate::project::safe_name(&u.partition_name)?;
+            if !names.insert(name) {
+                return Err(bad(format!("partition {name} appears twice")));
+            }
+            self.check_ops(u, file_len)?;
         }
         fs::create_dir_all(out_dir)?;
         let total: u64 = sel.iter().map(|u| self.part_size(u)).sum();
@@ -308,6 +336,36 @@ impl Payload {
         Ok(out.into_iter().map(|(_, p)| p).collect())
     }
 
+    /// Untrusted manifest: every extent inside the partition, every blob inside the file,
+    /// every operation's data size bounded, all with checked math.
+    fn check_ops(&self, u: &PartitionUpdate, file_len: u64) -> io::Result<()> {
+        let (name, bs, size) = (&u.partition_name, self.block_size, self.part_size(u));
+        if size > MAX_PART {
+            return Err(bad(format!("{name}: partition size {size} is not plausible")));
+        }
+        let limit = size.next_multiple_of(bs); // tolerate a final partial block, as before
+        for (idx, o) in u.operations.iter().enumerate() {
+            let mut want = 0u64;
+            for e in &o.dst_extents {
+                let end = ext_end(e, bs).filter(|&end| end <= limit);
+                want = end
+                    .and_then(|end| want.checked_add(end - e.start_block * bs))
+                    .ok_or_else(|| bad(format!("{name}: operation {idx} writes outside the partition")))?;
+            }
+            if o.r#type == ZERO || o.r#type == DISCARD {
+                continue;
+            }
+            let end = self.data_base.checked_add(o.data_offset).and_then(|x| x.checked_add(o.data_length));
+            if end.is_none_or(|end| end > file_len) {
+                return Err(bad(format!("{name}: operation {idx} data lies outside the payload")));
+            }
+            if want > MAX_OP || o.data_length > MAX_OP || (o.r#type == REPLACE && o.data_length != want) {
+                return Err(bad(format!("{name}: operation {idx} has a bad data size")));
+            }
+        }
+        Ok(())
+    }
+
     fn extract_one(
         &self,
         u: &PartitionUpdate,
@@ -341,7 +399,8 @@ impl Payload {
                         &blob
                     } else {
                         data.clear();
-                        decompress(op.r#type, &blob, &mut data).map_err(|e| bad(format!("{name}: operation {idx}: {e}")))?;
+                        let want = op.dst_extents.iter().map(|e| e.num_blocks * bs).sum::<u64>() as usize; // bounded by check_ops
+                        decompress(op.r#type, &blob, want, &mut data).map_err(|e| bad(format!("{name}: operation {idx}: {e}")))?;
                         &data
                     };
                     write_extents(&mut out, &op.dst_extents, bs, bytes)?;
@@ -548,6 +607,47 @@ mod tests {
         assert_eq!(e.kind(), io::ErrorKind::Unsupported);
         assert!(e.to_string().contains("odm") && e.to_string().contains("incremental"), "{e}");
         assert!(!d.path().join("odm.img").exists());
+    }
+
+    fn extract_err(pl: Vec<u8>, out: &Path) -> io::Error {
+        let pb = out.parent().unwrap().join("payload.bin");
+        fs::create_dir_all(out.parent().unwrap()).unwrap();
+        fs::write(&pb, pl).unwrap();
+        open(&pb).unwrap().extract(out, None, 2, false, &mut Silent).unwrap_err()
+    }
+
+    #[test]
+    fn rejects_path_escape_and_duplicate_names() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("a/b/out");
+        let one = || vec![(op(REPLACE, &[(0, 1)]), pattern(9, BS))];
+        let e = extract_err(build(vec![("../ESC", one(), vec![0; BS])]), &out);
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+        assert!(!d.path().join("a/b/ESC.img").exists() && !out.exists());
+        let e = extract_err(build(vec![("sys", one(), vec![0; BS]), ("sys", one(), vec![0; BS])]), &out);
+        assert!(e.to_string().contains("twice"), "{e}");
+    }
+
+    #[test]
+    fn rejects_huge_data_length_without_allocating() {
+        let d = tempfile::tempdir().unwrap();
+        let mut o = op(REPLACE, &[(0, 1)]);
+        o.data_length = 1 << 60; // blob-less, so `build` keeps the forged length
+        let e = extract_err(build(vec![("system", vec![(o, vec![])], vec![0; BS])]), &d.path().join("o/out"));
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+        // decompression bomb: 64 blocks of bzip2 for a 1-block extent
+        let e = extract_err(build(vec![("system", vec![(op(REPLACE_BZ, &[(0, 1)]), bz(&vec![0; 64 * BS]))], vec![0; BS])]), &d.path().join("p/out"));
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+    }
+
+    #[test]
+    fn rejects_overflowing_or_outside_extents() {
+        let d = tempfile::tempdir().unwrap();
+        for (k, ext) in [(u64::MAX / 2, 4), (1, 1)].into_iter().enumerate() {
+            let pl = build(vec![("system", vec![(op(ZERO, &[ext]), vec![])], vec![0; BS])]);
+            let e = extract_err(pl, &d.path().join(format!("{k}/out")));
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+        }
     }
 
     #[test]

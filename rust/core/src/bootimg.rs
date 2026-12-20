@@ -18,6 +18,8 @@ use std::path::Path;
 
 pub const INFO_FILE: &str = "bootinfo.txt";
 const VENDOR_ENTRY_SIZE: usize = 108;
+/// Largest boot/vendor_boot image we load into memory.
+const MAX_IMAGE: u64 = 512 << 20;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BootInfo {
@@ -175,6 +177,17 @@ pub fn unpack(img: &Path, out_dir: &Path, p: &mut dyn Progress) -> io::Result<Bo
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} is not empty", out_dir.display())));
     }
     step(p, "Reading boot image", 0, 1)?;
+    // Check magic and size before reading: picking a multi-GB image by mistake must not load it.
+    let mut magic = [0u8; 8];
+    let mut f = std::fs::File::open(img)?;
+    let n = io::Read::read(&mut f, &mut magic)?;
+    if n < 8 || !(&magic == b"ANDROID!" || &magic == b"VNDRBOOT") {
+        return Err(bad("not a boot or vendor_boot image (no ANDROID!/VNDRBOOT magic)"));
+    }
+    if f.metadata()?.len() > MAX_IMAGE {
+        return Err(bad(format!("{} is larger than {} MiB; not a boot image", img.display(), MAX_IMAGE >> 20)));
+    }
+    drop(f);
     let data = std::fs::read(img)?;
     let mut info = BootInfo::default();
     let mut kv = Vec::new();
@@ -277,7 +290,10 @@ pub fn unpack(img: &Path, out_dir: &Path, p: &mut dyn Progress) -> io::Result<Bo
                 let e = &table[i * esz..];
                 let (size, off) = (rd32(e, 0) as usize, rd32(e, 4) as usize);
                 let part = format!("vendor_ramdisk{i:02}");
-                let slice = vr.get(off..off + size).ok_or_else(|| bad("vendor ramdisk entry out of range"))?;
+                let slice = off
+                    .checked_add(size)
+                    .and_then(|end| vr.get(off..end))
+                    .ok_or_else(|| bad("vendor ramdisk entry out of range"))?;
                 put(&mut kv, &format!("{part}_type"), rd32(e, 8));
                 put(&mut kv, &format!("{part}_name"), cstr(&e[12..44]));
                 let ids: Vec<String> = (0..16).map(|j| hex32(rd32(e, 44 + j * 4) as u64)).collect();

@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use crate::progress::{cancelled, Progress};
+use crate::progress::{cancelled, remove_on_err, Progress};
 
 /// Sparse block size in bytes (img2simg's default).
 pub const BLOCK: usize = 4096;
@@ -36,9 +36,13 @@ pub fn is_sparse(path: &Path) -> io::Result<bool> {
 pub fn sparse_to_raw(src: &Path, dst: &Path, p: &mut dyn Progress) -> io::Result<()> {
     let mut r = BufReader::new(File::open(src)?);
     let mut w = BufWriter::new(File::create(dst)?);
-    let blocks = decode(&mut r, &mut w, p)?;
-    w.flush()?;
-    w.get_ref().set_len(blocks as u64 * BLOCK as u64)
+    let res = (|| {
+        let bytes = decode(&mut r, &mut w, p)?;
+        w.flush()?;
+        w.get_ref().set_len(bytes)
+    })();
+    drop(w);
+    remove_on_err(dst, res)
 }
 
 /// Packs a raw image into a sparse image. Zero blocks become DONT_CARE, one repeated u32 becomes FILL.
@@ -49,16 +53,20 @@ pub fn raw_to_sparse(src: &Path, dst: &Path, p: &mut dyn Progress) -> io::Result
     }
     let total = u32::try_from(len / BLOCK as u64).map_err(|_| bad_data("image too large for sparse format"))?;
     let mut r = BufReader::new(File::open(src)?);
-    let mut enc = Encoder::new(BufWriter::new(File::create(dst)?))?;
-    let mut buf = [0u8; BLOCK];
-    for i in 0..total {
-        r.read_exact(&mut buf)?;
-        enc.block(&buf)?;
-        if !p.step("raw->sparse", (i as u64 + 1) * BLOCK as u64, len) {
-            return Err(cancelled());
+    let out = File::create(dst)?;
+    let res = (|| {
+        let mut enc = Encoder::new(BufWriter::new(out))?;
+        let mut buf = [0u8; BLOCK];
+        for i in 0..total {
+            r.read_exact(&mut buf)?;
+            enc.block(&buf)?;
+            if !p.step("raw->sparse", (i as u64 + 1) * BLOCK as u64, len) {
+                return Err(cancelled());
+            }
         }
-    }
-    enc.finish(total)
+        enc.finish(total)
+    })();
+    remove_on_err(dst, res)
 }
 
 pub(crate) fn bad_data(msg: impl Into<String>) -> io::Error {
@@ -204,8 +212,9 @@ impl<W: Write + Seek> Encoder<W> {
     }
 }
 
-/// Decodes one sparse stream into `w`, starting at offset 0, and returns the block count its header declares.
-pub(crate) fn decode<R: Read, W: Write + Seek>(r: &mut R, w: &mut W, p: &mut dyn Progress) -> io::Result<u32> {
+/// Decodes one sparse stream into `w`, starting at offset 0, and returns the image size in bytes
+/// its header declares (block count x the header's block size, which need not be 4096).
+pub(crate) fn decode<R: Read, W: Write + Seek>(r: &mut R, w: &mut W, p: &mut dyn Progress) -> io::Result<u64> {
     let mut fh = [0u8; FILE_HDR_LEN as usize];
     r.read_exact(&mut fh).map_err(truncated)?;
     if u32_at(&fh, 0) != MAGIC {
@@ -258,7 +267,8 @@ pub(crate) fn decode<R: Read, W: Write + Seek>(r: &mut R, w: &mut W, p: &mut dyn
                 if data_len != 0 {
                     return Err(bad_data("DONT_CARE chunk carries data"));
                 }
-                w.seek(SeekFrom::Current(bytes as i64))?;
+                let n = i64::try_from(bytes).map_err(|_| bad_data("DONT_CARE chunk too large"))?;
+                w.seek(SeekFrom::Current(n))?;
             }
             CRC32 => {
                 if data_len != 4 {
@@ -276,7 +286,7 @@ pub(crate) fn decode<R: Read, W: Write + Seek>(r: &mut R, w: &mut W, p: &mut dyn
     if done != total {
         return Err(bad_data(format!("sparse chunks cover {done} blocks, header says {total}")));
     }
-    Ok(total as u32)
+    Ok(total * blk) // u32 x u32 always fits in u64
 }
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
@@ -359,6 +369,34 @@ pub(crate) mod tests {
 
         sparse_to_raw(&sparse, &back, &mut Silent).unwrap();
         assert_eq!(fs::read(&back).unwrap(), img);
+    }
+
+    #[test]
+    fn honours_header_block_size() {
+        // blk_sz 1024: one RAW block + 2 DONT_CARE blocks = 3072 bytes, not 3 x 4096
+        let mut s = Vec::new();
+        for v in [MAGIC, 0x0000_0001, 0x000C_001C, 1024, 3, 2, 0] {
+            s.extend(v.to_le_bytes());
+        }
+        for (ty, n, len) in [(RAW, 1u32, 12 + 1024u32), (DONT_CARE, 2, 12)] {
+            s.extend((ty as u32).to_le_bytes());
+            s.extend(n.to_le_bytes());
+            s.extend(len.to_le_bytes());
+            if ty == RAW {
+                s.extend([7u8; 1024]);
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (sp, raw) = (dir.path().join("s.img"), dir.path().join("r.img"));
+        fs::write(&sp, &s).unwrap();
+        sparse_to_raw(&sp, &raw, &mut Silent).unwrap();
+        let out = fs::read(&raw).unwrap();
+        assert_eq!(out.len(), 3072);
+        assert!(out[..1024].iter().all(|&b| b == 7) && out[1024..].iter().all(|&b| b == 0));
+        s.truncate(s.len() - 100); // truncated input: the partial output is removed
+        fs::write(&sp, &s).unwrap();
+        assert!(sparse_to_raw(&sp, &raw, &mut Silent).is_err());
+        assert!(!raw.exists());
     }
 
     #[test]

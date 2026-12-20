@@ -56,18 +56,21 @@ pub fn extract(
     p: &mut dyn crate::progress::Progress,
 ) -> io::Result<ExtractReport> {
     let fs = Fs::open(img)?;
-    let mut sink = Sink::new(out_dir, p, le(&fs.sb, 16, 8)?)?;
-    let root_nid = le(&fs.sb, 14, 2)?;
-    let root = fs.inode(root_nid)?;
-    sink.add("/".into(), &fs.meta(&root)?, None);
-    let mut seen = HashSet::from([root_nid]);
-    let disk = sink.root();
-    fs.walk(&root, "/", &disk, &mut sink, &mut seen)?;
-    sink.finish(config_dir, part_name)
+    sink::run(out_dir, p, le(&fs.sb, 16, 8)?, |sink| {
+        let root_nid = le(&fs.sb, 14, 2)?;
+        let root = fs.inode(root_nid)?;
+        sink.add("/".into(), &fs.meta(&root)?, None);
+        let mut seen = HashSet::from([root_nid]);
+        let disk = sink.root();
+        fs.walk(&root, "/", &disk, sink, &mut seen, 0)?;
+        sink.finish(config_dir, part_name)
+    })
 }
 
 struct Fs {
     f: File,
+    /// Image length: no read or allocation may go past it.
+    len: u64,
     sb: Vec<u8>,
     bits: u32,
     bs: u64,
@@ -126,17 +129,21 @@ impl Fs {
             return Err(unsupported("erofs: multi-device images are not supported"));
         }
         let bs = 1u64 << bits;
-        Ok(Fs { meta: le(&sb, 40, 4)? * bs, xattr: le(&sb, 44, 4)? * bs, f, sb, bits, bs, incompat })
+        let len = f.metadata()?.len();
+        Ok(Fs { meta: le(&sb, 40, 4)? * bs, xattr: le(&sb, 44, 4)? * bs, f, len, sb, bits, bs, incompat })
     }
 
     fn read(&self, off: u64, len: usize) -> io::Result<Vec<u8>> {
+        if off.checked_add(len as u64).is_none_or(|end| end > self.len) {
+            return Err(bad("erofs: read past the end of the image"));
+        }
         let mut v = vec![0u8; len];
         read_at(&self.f, off, &mut v)?;
         Ok(v)
     }
 
     fn inode(&self, nid: u64) -> io::Result<Inode> {
-        let pos = self.meta + nid * 32;
+        let pos = nid.checked_mul(32).and_then(|o| o.checked_add(self.meta)).ok_or_else(|| bad("erofs: bad nid"))?;
         let mut b = self.read(pos, 32)?;
         let ext = b[0] & 1 == 1;
         if ext {
@@ -221,7 +228,7 @@ impl Fs {
         if ino.size > MAX_META_READ {
             return Err(bad("erofs: directory/symlink too large"));
         }
-        let mut v = Vec::with_capacity(ino.size as usize);
+        let mut v = Vec::with_capacity(ino.size.min(self.len) as usize);
         self.read_data(ino, &mut v, &mut || Ok(()))?;
         Ok(v)
     }
@@ -234,7 +241,8 @@ impl Fs {
         let csz = self.bs << (fmt & 0x1F);
         let n = ino.size.div_ceil(csz);
         let (esz, alo) = if fmt & 0x20 != 0 { (8u64, 4) } else { (4u64, 0) };
-        let tbl = self.read(ino.data_start().next_multiple_of(esz), (n * esz) as usize)?;
+        let tsz = n.checked_mul(esz).filter(|&t| t <= self.len).ok_or_else(|| bad("erofs: chunk index larger than the image"))?;
+        let tbl = self.read(ino.data_start().next_multiple_of(esz), tsz as usize)?;
         for k in 0..n {
             let addr = le(&tbl, (k * esz) as usize + alo, 4)?;
             let len = csz.min(ino.size - k * csz);
@@ -260,7 +268,12 @@ impl Fs {
         if lbits > 30 {
             return Err(bad("erofs: bad lcluster size"));
         }
-        let total = ino.size.div_ceil(1 << lbits) as usize;
+        let total = ino.size.div_ceil(1 << lbits);
+        // every lcluster has at least 2 index bytes in the image (compact 2B); bound before allocating
+        if total.checked_mul(2).is_none_or(|b| b > self.len) {
+            return Err(bad("erofs: compressed index larger than the image"));
+        }
+        let total = total as usize;
         let (lcs, idata_off) = if ino.layout == 1 {
             self.full_index(hpos + 16, total, advise)?
         } else {
@@ -378,7 +391,10 @@ impl Fs {
         Ok(out)
     }
 
-    fn walk(&self, dir: &Inode, path: &str, disk: &Path, sink: &mut Sink, seen: &mut HashSet<u64>) -> io::Result<()> {
+    fn walk(&self, dir: &Inode, path: &str, disk: &Path, sink: &mut Sink, seen: &mut HashSet<u64>, depth: usize) -> io::Result<()> {
+        if depth > crate::ext4::MAX_DEPTH {
+            return Err(bad("erofs: directories nested too deep"));
+        }
         for (raw, nid) in self.list_dir(dir)? {
             if raw == b"." || raw == b".." {
                 continue;
@@ -394,15 +410,15 @@ impl Fs {
                     std::fs::create_dir_all(&d)?;
                     sink.add(cpath.clone(), &m, None);
                     if seen.insert(nid) {
-                        self.walk(&c, &cpath, &d, sink, seen)?;
+                        self.walk(&c, &cpath, &d, sink, seen, depth + 1)?;
                     }
                 }
                 0x8000 => {
                     let d = sink.place(disk, &cpath, &name);
                     let mut w = BufWriter::with_capacity(1 << 20, File::create(&d)?);
-                    self.read_data(&c, &mut w, &mut || sink.check())
-                        .map_err(|e| io::Error::new(e.kind(), format!("{cpath}: {e}")))?;
-                    w.flush()?;
+                    let r = self.read_data(&c, &mut w, &mut || sink.check()).and_then(|_| w.flush());
+                    drop(w);
+                    crate::progress::remove_on_err(&d, r).map_err(|e| io::Error::new(e.kind(), format!("{cpath}: {e}")))?;
                     sink.add(cpath, &m, None);
                 }
                 0xA000 => {
@@ -848,6 +864,28 @@ mod tests {
         let ctx = std::fs::read_to_string(fsmeta::file_contexts_path(&cfg, "odm")).unwrap();
         assert!(ctx.contains("/odm/file\\.conf u:object_r:system_file:s0"), "{ctx}");
         assert_eq!(fsmeta::read_symlinks(&cfg, "odm").unwrap(), vec![("/link".into(), "file.conf".into())]);
+    }
+
+    #[test]
+    fn huge_chunk_inode_is_rejected_without_allocating() {
+        // extended inode, CHUNK_BASED, size 2^60: the chunk table would need 2^50 bytes
+        let mut b = B::new();
+        let nid = b.inode(true, 4, 0o100644, 0, 1 << 60, 0, &[], &[]);
+        let d = tempfile::tempdir().unwrap();
+        let img = d.path().join("x.img");
+        std::fs::write(&img, &b.img).unwrap();
+        let fs = Fs::open(&img).unwrap();
+        let ino = fs.inode(nid).unwrap();
+        let e = fs.read_data(&ino, &mut io::sink(), &mut || Ok(())).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+        // same for a compressed (full index) inode
+        let mut b = B::new();
+        b.cur = b.cur.next_multiple_of(32);
+        let nid = b.inode(true, 1, 0o100644, 0, 1 << 60, 0, &[], &[0u8; 16]);
+        std::fs::write(&img, &b.img).unwrap();
+        let fs = Fs::open(&img).unwrap();
+        let e = fs.read_data(&fs.inode(nid).unwrap(), &mut io::sink(), &mut || Ok(())).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
     }
 
     #[test]

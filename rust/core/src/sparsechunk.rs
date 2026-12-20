@@ -6,7 +6,7 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::progress::{cancelled, Progress};
+use crate::progress::{cancelled, remove_on_err, Progress};
 use crate::sparse::{bad_data, decode, Encoder, BLOCK};
 
 /// Splits `src` into `out_dir/<base_name>.N` chunks. A chunk closes once its sparse size reaches
@@ -55,20 +55,23 @@ pub fn chunks_to_raw(chunks: &[PathBuf], dst: &Path, p: &mut dyn Progress) -> io
         return Err(bad_data("no sparsechunk files given"));
     }
     let mut w = BufWriter::new(File::create(dst)?);
-    let mut total: Option<u32> = None;
-    for c in chunks {
-        let t = decode(&mut BufReader::new(File::open(c)?), &mut w, p)?;
-        match total {
-            None => total = Some(t),
-            Some(prev) if prev != t => {
-                return Err(bad_data(format!("{} declares {t} blocks, expected {prev}", c.display())));
+    let res = (|| {
+        let mut total: Option<u64> = None;
+        for c in chunks {
+            let t = decode(&mut BufReader::new(File::open(c)?), &mut w, p)?;
+            match total {
+                None => total = Some(t),
+                Some(prev) if prev != t => {
+                    return Err(bad_data(format!("{} declares {t} bytes, expected {prev}", c.display())));
+                }
+                Some(_) => {}
             }
-            Some(_) => {}
         }
-    }
-    w.flush()?;
-    let total = total.unwrap_or(0);
-    w.get_ref().set_len(total as u64 * BLOCK as u64)
+        w.flush()?;
+        w.get_ref().set_len(total.unwrap_or(0))
+    })();
+    drop(w);
+    remove_on_err(dst, res)
 }
 
 #[cfg(test)]

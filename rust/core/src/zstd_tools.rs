@@ -7,7 +7,7 @@ use std::path::Path;
 use ruzstd::decoding::StreamingDecoder;
 use ruzstd::encoding::{compress as zstd_compress, CompressionLevel};
 
-use crate::progress::{cancelled, Progress};
+use crate::progress::{cancelled, remove_on_err, Progress};
 use crate::sparse::bad_data;
 
 /// Input side: reports progress and holds the first read or cancel error for `finish`.
@@ -107,8 +107,8 @@ pub fn compress(src: &Path, dst: &Path, level: i32, p: &mut dyn Progress) -> io:
     };
     let mut sink = Sink { inner: BufWriter::new(File::create(dst)?), err: None };
     zstd_compress(&mut source, &mut sink, CompressionLevel::Fastest);
-    source.finish()?;
-    sink.finish()
+    let res = source.finish().and_then(|_| sink.finish());
+    remove_on_err(dst, res)
 }
 
 /// Decompresses a zstd file (one or more concatenated frames) at `src` into `dst`.
@@ -123,9 +123,10 @@ pub fn decompress(src: &Path, dst: &Path, p: &mut dyn Progress) -> io::Result<()
     };
     let mut out = BufWriter::new(File::create(dst)?);
     let res = decode_frames(&mut source, &mut out);
-    source.finish()?; // cancel or read error takes precedence over the decoder's view of it
-    res?;
-    out.flush()
+    // cancel or read error takes precedence over the decoder's view of it
+    let res = source.finish().and(res).and_then(|_| out.flush());
+    drop(out);
+    remove_on_err(dst, res)
 }
 
 fn decode_frames<W: Write>(src: &mut Source, out: &mut W) -> io::Result<()> {
@@ -168,5 +169,6 @@ mod tests {
         fs::write(&junk, b"definitely not zstd data").unwrap();
         let err = decompress(&junk, &dir.path().join("out.img"), &mut Silent).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(!dir.path().join("out.img").exists());
     }
 }

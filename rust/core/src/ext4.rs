@@ -7,6 +7,7 @@ pub(crate) mod sink;
 
 pub use sink::ExtractReport;
 use sink::{bad, le, read_at, unsupported, Meta, Sink};
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
@@ -19,6 +20,8 @@ const INCOMPAT_META_BG: u32 = 0x10;
 const INCOMPAT_64BIT: u32 = 0x80;
 /// Dirs/symlinks are read whole into memory; anything bigger is a corrupt image.
 const MAX_META_READ: u64 = 256 << 20;
+/// Directory nesting cap: deep enough for any real image, shallow enough for a debug-build stack.
+pub(crate) const MAX_DEPTH: usize = 384;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ext4Info {
@@ -61,17 +64,20 @@ pub fn extract(
 ) -> io::Result<ExtractReport> {
     let fs = Fs::open(img)?;
     let total = le(&fs.sb, 0, 4)?.saturating_sub(le(&fs.sb, 0x10, 4)?);
-    let mut sink = Sink::new(out_dir, p, total)?;
-    let root = fs.inode(2)?;
-    sink.add("/".into(), &fs.meta(&root)?, None);
-    let mut seen = HashSet::from([2u32]);
-    let disk = sink.root();
-    fs.walk(&root, "/", &disk, &mut sink, &mut seen)?;
-    sink.finish(config_dir, part_name)
+    sink::run(out_dir, p, total, |sink| {
+        let root = fs.inode(2)?;
+        sink.add("/".into(), &fs.meta(&root)?, None);
+        let mut seen = HashSet::from([2u32]);
+        let disk = sink.root();
+        fs.walk(&root, "/", &disk, sink, &mut seen, 0)?;
+        sink.finish(config_dir, part_name)
+    })
 }
 
 struct Fs {
     f: File,
+    /// Image length: no read, size or allocation may go past it.
+    len: u64,
     sb: Vec<u8>,
     bs: u64,
     ipg: u64,
@@ -121,10 +127,19 @@ impl Fs {
             return Err(bad("ext4: bad superblock"));
         }
         let gdt = (le(&sb, 0x14, 4)? + 1) * bs;
-        Ok(Fs { f, sb, bs, ipg, isz, dsz, gdt, filetype: incompat & INCOMPAT_FILETYPE != 0, is64 })
+        let len = f.metadata()?.len();
+        Ok(Fs { f, len, sb, bs, ipg, isz, dsz, gdt, filetype: incompat & INCOMPAT_FILETYPE != 0, is64 })
+    }
+
+    /// Byte offset of block `blk` (`+ extra`), InvalidData on overflow.
+    fn off(&self, blk: u64, extra: u64) -> io::Result<u64> {
+        blk.checked_mul(self.bs).and_then(|o| o.checked_add(extra)).ok_or_else(|| bad("ext4: block number overflows"))
     }
 
     fn read(&self, off: u64, len: usize) -> io::Result<Vec<u8>> {
+        if off.checked_add(len as u64).is_none_or(|end| end > self.len) {
+            return Err(bad("ext4: read past the end of the image"));
+        }
         let mut v = vec![0u8; len];
         read_at(&self.f, off, &mut v)?;
         Ok(v)
@@ -140,7 +155,7 @@ impl Fs {
         if self.dsz >= 64 {
             tbl |= le(&d, 0x28, 4)? << 32;
         }
-        let raw = self.read(tbl * self.bs + idx * self.isz, self.isz as usize)?;
+        let raw = self.read(self.off(tbl, idx * self.isz)?, self.isz as usize)?;
         Ok(Inode {
             mode: le(&raw, 0, 2)? as u16,
             uid: (le(&raw, 2, 2)? | le(&raw, 0x78, 2)? << 16) as u32,
@@ -164,7 +179,7 @@ impl Fs {
             }
         }
         if ino.acl != 0 {
-            let b = self.read(ino.acl * self.bs, self.bs as usize)?;
+            let b = self.read(self.off(ino.acl, 0)?, self.bs as usize)?;
             if le(&b, 0, 4)? == 0xEA02_0000 {
                 parse_xattrs(&b[32..], &b, &mut out);
             }
@@ -180,10 +195,13 @@ impl Fs {
         Ok(m)
     }
 
+    /// Block runs of `ino`. Every tree entry examined costs one unit of a budget sized from the
+    /// real image length (never from i_size), so forged fan-out trees cannot loop for ages.
     fn runs(&self, ino: &Inode) -> io::Result<Vec<Run>> {
         let mut v = Vec::new();
+        let budget = Cell::new(2 * (self.len / self.bs) + 16);
         if ino.flags & EXTENTS_FL != 0 {
-            self.extents(&ino.blk, 0, &mut v)?;
+            self.extents(&ino.blk, None, &budget, &mut v)?;
         } else {
             let nblocks = ino.size.div_ceil(self.bs);
             for i in 0..12u64 {
@@ -197,7 +215,7 @@ impl Fs {
             for level in 1..=3u32 {
                 let p = le(&ino.blk, (11 + level as usize) * 4, 4)?;
                 if p != 0 {
-                    self.indirect(p, level, start, nblocks, &mut v)?;
+                    self.indirect(p, level, start, nblocks, &budget, &mut v)?;
                 }
                 start += per.pow(level);
             }
@@ -213,8 +231,8 @@ impl Fs {
         Ok(v)
     }
 
-    fn indirect(&self, blk: u64, level: u32, lstart: u64, nblocks: u64, v: &mut Vec<Run>) -> io::Result<()> {
-        let b = self.read(blk * self.bs, self.bs as usize)?;
+    fn indirect(&self, blk: u64, level: u32, lstart: u64, nblocks: u64, budget: &Cell<u64>, v: &mut Vec<Run>) -> io::Result<()> {
+        let b = self.read(self.off(blk, 0)?, self.bs as usize)?;
         let per = self.bs / 4;
         let span = per.pow(level - 1);
         for j in 0..per {
@@ -222,21 +240,24 @@ impl Fs {
             if lb >= nblocks {
                 break;
             }
+            spend(budget)?;
             let p = le(&b, j as usize * 4, 4)?;
             if p == 0 {
                 continue;
             }
-            if level == 1 { v.push((lb, p, 1)) } else { self.indirect(p, level - 1, lb, nblocks, v)? }
+            if level == 1 { v.push((lb, p, 1)) } else { self.indirect(p, level - 1, lb, nblocks, budget, v)? }
         }
         Ok(())
     }
 
-    fn extents(&self, node: &[u8], level: u32, v: &mut Vec<Run>) -> io::Result<()> {
-        if le(node, 0, 2)? != 0xF30A || level > 5 {
+    /// `want` = depth the parent index promised (None at the root); it must strictly decrease.
+    fn extents(&self, node: &[u8], want: Option<u64>, budget: &Cell<u64>, v: &mut Vec<Run>) -> io::Result<()> {
+        let (n, depth) = (le(node, 2, 2)? as usize, le(node, 6, 2)?);
+        if le(node, 0, 2)? != 0xF30A || depth > 5 || want.is_some_and(|w| w != depth) {
             return Err(bad("ext4: bad extent tree"));
         }
-        let (n, depth) = (le(node, 2, 2)? as usize, le(node, 6, 2)?);
         for i in 0..n {
+            spend(budget)?;
             let e = 12 + i * 12;
             if depth == 0 {
                 let len = le(node, e + 4, 2)?;
@@ -246,7 +267,7 @@ impl Fs {
                 }
             } else {
                 let leaf = le(node, e + 4, 4)? | le(node, e + 8, 2)? << 32;
-                self.extents(&self.read(leaf * self.bs, self.bs as usize)?, level + 1, v)?;
+                self.extents(&self.read(self.off(leaf, 0)?, self.bs as usize)?, Some(depth - 1), budget, v)?;
             }
         }
         Ok(())
@@ -260,7 +281,7 @@ impl Fs {
 
     /// Whole content of a small object (dir, symlink).
     fn read_small(&self, ino: &Inode) -> io::Result<Vec<u8>> {
-        if ino.size > MAX_META_READ {
+        if ino.size > MAX_META_READ.min(self.len) {
             return Err(bad("ext4: directory/symlink too large"));
         }
         let size = ino.size as usize;
@@ -277,16 +298,24 @@ impl Fs {
                 continue;
             }
             let len = (n * self.bs).min(ino.size - start) as usize;
-            read_at(&self.f, pb * self.bs, &mut out[start as usize..start as usize + len])?;
+            read_at(&self.f, self.off(pb, 0)?, &mut out[start as usize..start as usize + len])?;
         }
         Ok(out)
     }
 
     fn copy_file(&self, ino: &Inode, dst: &Path, sink: &mut Sink) -> io::Result<()> {
-        let mut out = File::create(dst)?;
+        let out = File::create(dst)?;
+        crate::progress::remove_on_err(dst, self.copy_into(ino, out, sink))
+    }
+
+    fn copy_into(&self, ino: &Inode, mut out: File, sink: &mut Sink) -> io::Result<()> {
         if ino.flags & INLINE_DATA_FL != 0 {
             out.write_all(&self.read_small(ino)?)?;
             return Ok(());
+        }
+        // shortcut: sparse files larger than the image are refused; Android images never have them.
+        if ino.size > self.len {
+            return Err(bad(format!("ext4: file size {} exceeds the image size", ino.size)));
         }
         out.set_len(ino.size)?;
         let mut buf = vec![0u8; 1 << 20];
@@ -295,7 +324,7 @@ impl Fs {
             if start >= ino.size {
                 continue;
             }
-            let (mut rem, mut src) = ((n * self.bs).min(ino.size - start), pb * self.bs);
+            let (mut rem, mut src) = ((n * self.bs).min(ino.size - start), self.off(pb, 0)?);
             out.seek(SeekFrom::Start(start))?;
             while rem > 0 {
                 let k = rem.min(buf.len() as u64) as usize;
@@ -325,7 +354,10 @@ impl Fs {
         Ok(out)
     }
 
-    fn walk(&self, dir: &Inode, path: &str, disk: &Path, sink: &mut Sink, seen: &mut HashSet<u32>) -> io::Result<()> {
+    fn walk(&self, dir: &Inode, path: &str, disk: &Path, sink: &mut Sink, seen: &mut HashSet<u32>, depth: usize) -> io::Result<()> {
+        if depth > MAX_DEPTH {
+            return Err(bad("ext4: directories nested too deep"));
+        }
         for (raw, child) in self.list_dir(dir)? {
             if raw == b"." || raw == b".." {
                 continue;
@@ -341,7 +373,7 @@ impl Fs {
                     std::fs::create_dir_all(&d)?;
                     sink.add(cpath.clone(), &m, None);
                     if seen.insert(child) {
-                        self.walk(&c, &cpath, &d, sink, seen)?;
+                        self.walk(&c, &cpath, &d, sink, seen, depth + 1)?;
                     }
                 }
                 0x8000 => {
@@ -359,6 +391,12 @@ impl Fs {
         }
         Ok(())
     }
+}
+
+fn spend(budget: &Cell<u64>) -> io::Result<()> {
+    let left = budget.get().checked_sub(1).ok_or_else(|| bad("ext4: extent/block map larger than the image"))?;
+    budget.set(left);
+    Ok(())
 }
 
 /// Entries start at `entries`; value offsets are relative to `values`.
@@ -590,6 +628,51 @@ mod tests {
         let r = extract(&img, "vendor", &d.path().join("v2"), &cfg, &mut crate::progress::Silent).unwrap();
         assert_eq!(r.specials, 2);
         assert!(!d.path().join("v2/dev").exists());
+    }
+
+    #[test]
+    fn extent_fanout_bomb_is_bounded() {
+        // depth-4 root whose 4 entries all point at block 30, a depth-4 node pointing at itself:
+        // the depth must drop at each level, so this is rejected instead of looping.
+        let d = tempfile::tempdir().unwrap();
+        let img = d.path().join("x.img");
+        let mut raw = build();
+        let idx = |depth| extents(&[(0, 0, 30); 4], depth);
+        put(&mut raw, ino_off(16), &[0u8; 0x64]);
+        inode(&mut raw, 16, 0o100644, 0, 0, BS as u32, EXTENTS_FL, &idx(4));
+        let mut node = idx(4);
+        node.resize(BS, 0);
+        put(&mut raw, 30 * BS, &node);
+        std::fs::write(&img, &raw).unwrap();
+        let e = extract(&img, "x", &d.path().join("x"), &d.path().join("c"), &mut crate::progress::Silent).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+        assert!(!d.path().join("x").exists(), "partial output left behind");
+        // proper decreasing depths but full fan-out (340^4 leaves) exhaust the budget
+        let fan = |depth: u16| {
+            let mut v = Vec::new();
+            for x in [0xF30Au16, 84, 84, depth] {
+                v.extend(x.to_le_bytes());
+            }
+            v.extend(0u32.to_le_bytes());
+            for _ in 0..84 {
+                v.extend(0u32.to_le_bytes());
+                v.extend((30 + 4 - depth as u32).to_le_bytes());
+                v.extend([0u8; 4]);
+            }
+            v.resize(BS, 0);
+            v
+        };
+        for (k, depth) in [3u16, 2, 1].into_iter().enumerate() {
+            put(&mut raw, (30 + k) * BS, &fan(depth));
+        }
+        put(&mut raw, 33 * BS, &extents(&[(0, 1, 21); 84], 0));
+        let mut root = fan(4);
+        root.truncate(60);
+        root[2..4].copy_from_slice(&4u16.to_le_bytes());
+        inode(&mut raw, 16, 0o100644, 0, 0, BS as u32, EXTENTS_FL, &root);
+        std::fs::write(&img, &raw).unwrap();
+        let e = extract(&img, "x", &d.path().join("y"), &d.path().join("c"), &mut crate::progress::Silent).unwrap_err();
+        assert!(e.to_string().contains("larger than the image"), "{e}");
     }
 
     #[test]

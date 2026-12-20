@@ -5,7 +5,7 @@ use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::str::FromStr;
 
-use crate::progress::{cancelled, Progress};
+use crate::progress::{cancelled, remove_on_err, Progress};
 use crate::sparse::{bad_data, BLOCK};
 
 /// One transfer-list range in blocks, half-open: (is_new_data, begin, end).
@@ -16,6 +16,7 @@ type Range = (bool, u64, u64);
 /// source image and are rejected.
 pub fn sdat_to_raw(transfer_list: &Path, dat_or_br: &Path, dst: &Path, p: &mut dyn Progress) -> io::Result<()> {
     let ranges = parse_list(transfer_list)?;
+    // parse_list bounded every end and the new-block total, so this math cannot overflow
     let new_bytes: u64 = ranges.iter().filter(|r| r.0).map(|r| (r.2 - r.1) * BLOCK as u64).sum();
     let end_bytes = ranges.iter().map(|r| r.2).max().unwrap_or(0) * BLOCK as u64;
 
@@ -26,24 +27,28 @@ pub fn sdat_to_raw(transfer_list: &Path, dat_or_br: &Path, dst: &Path, p: &mut d
         Box::new(f)
     };
     let mut out = BufWriter::new(File::create(dst)?);
-    let mut done = 0u64;
-    for &(is_new, begin, end) in &ranges {
-        if !is_new {
-            continue; // zero/erase: left as holes, the final set_len makes them zeros
+    let res = (|| {
+        let mut done = 0u64;
+        for &(is_new, begin, end) in &ranges {
+            if !is_new {
+                continue; // zero/erase: left as holes, the final set_len makes them zeros
+            }
+            let n = (end - begin) * BLOCK as u64;
+            out.seek(SeekFrom::Start(begin * BLOCK as u64))?;
+            let mut part = (&mut src).take(n);
+            if io::copy(&mut part, &mut out)? != n {
+                return Err(bad_data("new data is shorter than the transfer list expects"));
+            }
+            done += n;
+            if !p.step("sdat", done, new_bytes) {
+                return Err(cancelled());
+            }
         }
-        let n = (end - begin) * BLOCK as u64;
-        out.seek(SeekFrom::Start(begin * BLOCK as u64))?;
-        let mut part = (&mut src).take(n);
-        if io::copy(&mut part, &mut out)? != n {
-            return Err(bad_data("new data is shorter than the transfer list expects"));
-        }
-        done += n;
-        if !p.step("sdat", done, new_bytes) {
-            return Err(cancelled());
-        }
-    }
-    out.flush()?;
-    out.get_ref().set_len(end_bytes)
+        out.flush()?;
+        out.get_ref().set_len(end_bytes)
+    })();
+    drop(out);
+    remove_on_err(dst, res)
 }
 
 /// Writes `<name>.new.dat[.br]`, `<name>.transfer.list` and an empty `<name>.patch.dat` from a raw image.
@@ -143,13 +148,18 @@ fn field<T: FromStr>(line: Option<io::Result<String>>) -> io::Result<T> {
     s.trim().parse().map_err(|_| bad_data(format!("transfer list: expected a number, got {s:?}")))
 }
 
+/// shortcut: range ends above this (1 TiB of blocks) are refused as forged; no real system
+/// image comes close. Raise it if one ever does.
+const MAX_END_BLOCKS: u64 = (1 << 40) / BLOCK as u64;
+
 fn parse_list(path: &Path) -> io::Result<Vec<Range>> {
     let mut lines = BufReader::new(File::open(path)?).lines();
     let version: u32 = field(lines.next())?;
     if !(1..=4).contains(&version) {
         return Err(bad_data(format!("unsupported transfer list version {version}")));
     }
-    let _blocks: u64 = field(lines.next())?;
+    // Line 2 is the number of blocks written (new data for a full OTA), not the image size.
+    let written: u64 = field(lines.next())?;
     if version >= 2 {
         let _stash_slots: u64 = field(lines.next())?;
         let _stash_max: u64 = field(lines.next())?;
@@ -186,11 +196,15 @@ fn parse_list(path: &Path) -> io::Result<Vec<Range>> {
             return Err(bad_data(format!("bad range set '{spec}'")));
         }
         for pair in nums[1..].chunks_exact(2) {
-            if pair[1] < pair[0] {
+            if pair[1] < pair[0] || pair[1] > MAX_END_BLOCKS {
                 return Err(bad_data(format!("bad range set '{spec}'")));
             }
             ranges.push((writes, pair[0], pair[1]));
         }
+    }
+    let new_blocks: u64 = ranges.iter().filter(|r| r.0).map(|r| r.2 - r.1).sum();
+    if new_blocks > written {
+        return Err(bad_data(format!("transfer list writes {new_blocks} new blocks, header says {written}")));
     }
     Ok(ranges)
 }
@@ -227,6 +241,21 @@ mod tests {
     #[test]
     fn round_trip_brotli() {
         round_trip(4, Some(5));
+    }
+
+    #[test]
+    fn rejects_forged_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("system.transfer.list");
+        let dat = dir.path().join("system.new.dat");
+        fs::write(&dat, [1u8; BLOCK]).unwrap();
+        let out = dir.path().join("out.img");
+        for tl in ["4\n1\n0\n0\nnew 2,0,2\n", "4\n1\n0\n0\nzero 2,0,18446744073709551615\n"] {
+            fs::write(&list, tl).unwrap();
+            let err = sdat_to_raw(&list, &dat, &out, &mut Silent).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{tl}");
+            assert!(!out.exists());
+        }
     }
 
     #[test]

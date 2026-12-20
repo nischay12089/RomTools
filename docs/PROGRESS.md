@@ -27,3 +27,10 @@
 - GUI pipeline (Opus): Slint hello-world builds for Windows (GNU + rust-lld) and as an Android APK via cargo-apk 0.10 (NDK 29, arm64, minSdk 28, MANAGE_EXTERNAL_STORAGE). The APK installed and launched on a real device without crashing. See `docs/BUILD.md` and `rust/build-android.ps1`.
 - `build.ps1`: links with rust-lld (GNU ld + llvm-dlltool mislinked duplicate imports, causing a startup crash).
 - `Cargo.toml`: dev profile uses line-tables-only debuginfo (the debug build was 4.7 GB on a nearly full disk).
+
+## 2026-12-20 — Milestone 3: core security audit fixes + romtools CLI
+
+- Opus audit of core: FAIL with 20 findings (`docs/AUDIT-core-1.md`). Path traversal via payload/super partition names (reproduced), allocation crashes from forged sizes (reproduced), `delete_all` wiping non-project folders, decompression bombs, partial outputs left on error/cancel.
+- Opus fixer: 19 fixed + 1 partial (#15: payload temp file still beside the zip, because the Android temp dir is not writable). Shared name validator, checked math + size caps, extent-depth/recursion limits, partial outputs removed on error/cancel, projects identified by `config/dynamic_partitions.conf`. 12 regression tests added (45 to 57).
+- `romtools` CLI (Haiku): project, payload, super, boot, unpack, sparse, chunks, sdat, zstd, info subcommands. Exit codes 0/1/2 (2 = unsupported on this platform). No Ctrl+C handling yet.
+- Note: `fsmeta::default_context` is an intentional unimplemented stub (TODO(human)) reserved for the user; nothing calls it.

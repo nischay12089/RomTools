@@ -6,9 +6,11 @@
 //! 0..4096 reserved | primary geometry @4096 | backup geometry @8192 |
 //! primary metadata x slots | backup metadata x slots | partition data (aligned).
 
-use crate::progress::{cancelled, Progress};
+use crate::progress::{cancelled, remove_on_err, Progress};
+use crate::project::safe_name;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
+use std::collections::HashSet;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -29,6 +31,9 @@ const NAME_LEN: usize = 36;
 const BLOCK: u64 = 4096; // logical block size lpmake uses
 const ALIGN: u64 = 1 << 20; // kDefaultPartitionAlignment; upstream passes first_sector*512 = 1 MiB
 const BUF: usize = 1 << 20;
+/// The geometry checksum is unkeyed, so a forged metadata_max_size must not drive allocation.
+/// lpmake's default is 65536.
+const MAX_METADATA: u32 = 1 << 20;
 
 pub const TARGET_LINEAR: u32 = 0;
 pub const TARGET_ZERO: u32 = 1;
@@ -91,7 +96,8 @@ pub struct LpMetadata {
 
 impl LpMetadata {
     pub fn partition_size(&self, p: &Partition) -> u64 {
-        self.part_extents(p).iter().map(|e| e.num_sectors * SECTOR).sum()
+        // parse_metadata checked each extent; saturate the sum anyway (public, no Result)
+        self.part_extents(p).iter().fold(0u64, |a, e| a.saturating_add(e.num_sectors.saturating_mul(SECTOR)))
     }
     fn part_extents(&self, p: &Partition) -> &[Extent] {
         let a = p.first_extent as usize;
@@ -151,7 +157,11 @@ fn parse_geometry(b: &[u8]) -> io::Result<Geometry> {
         metadata_slot_count: u32_at(b, 44),
         logical_block_size: u32_at(b, 48),
     };
-    if g.metadata_max_size == 0 || g.metadata_max_size as u64 % SECTOR != 0 || g.metadata_slot_count == 0 {
+    if g.metadata_max_size == 0
+        || g.metadata_max_size > MAX_METADATA
+        || g.metadata_max_size as u64 % SECTOR != 0
+        || g.metadata_slot_count == 0
+    {
         return Err(bad("lp: invalid geometry values"));
     }
     Ok(g)
@@ -237,6 +247,11 @@ fn parse_metadata(b: &[u8], geometry: &Geometry) -> io::Result<LpMetadata> {
             flags: u32_at(e, 60),
         })
         .collect();
+    for e in &extents {
+        if e.target_data.checked_add(e.num_sectors).and_then(|s| s.checked_mul(SECTOR)).is_none() {
+            return Err(bad("lp: extent size overflows"));
+        }
+    }
     for p in &partitions {
         if p.first_extent as u64 + p.num_extents as u64 > extents.len() as u64 || p.group as usize >= groups.len() {
             return Err(bad(format!("lp: partition {} has invalid extent/group index", p.name)));
@@ -289,14 +304,43 @@ pub fn unpack(super_img: &Path, out_dir: &Path, only: Option<&[String]>, p: &mut
         .iter()
         .filter(|x| x.num_extents > 0 && only.map_or(true, |o| o.iter().any(|n| *n == x.name)))
         .collect();
-    let total: u64 = parts.iter().map(|x| m.partition_size(x)).sum();
+    // Untrusted names become file names: validate (and dedup) everything before writing.
+    let super_len = fs::metadata(super_img)?.len();
+    let mut names = HashSet::new();
+    for x in &parts {
+        if !names.insert(safe_name(&x.name)?) {
+            return Err(bad(format!("lp: partition {} appears twice", x.name)));
+        }
+        if m.partition_size(x) > super_len {
+            return Err(bad(format!("lp: partition {} is larger than the super image", x.name)));
+        }
+    }
+    let total: u64 = parts.iter().fold(0u64, |a, x| a.saturating_add(m.partition_size(x)));
     fs::create_dir_all(out_dir)?;
     let mut src = File::open(super_img)?;
     let mut buf = vec![0u8; BUF];
     let (mut done, mut out) = (0u64, Vec::new());
     for part in parts {
         let path = out_dir.join(format!("{}.img", part.name));
-        let mut dst = File::create(&path)?;
+        let dst = File::create(&path)?;
+        remove_on_err(&path, unpack_one(&m, part, &mut src, dst, &mut buf, &mut done, total, p))?;
+        out.push(path);
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn unpack_one(
+    m: &LpMetadata,
+    part: &Partition,
+    src: &mut File,
+    mut dst: File,
+    buf: &mut [u8],
+    done: &mut u64,
+    total: u64,
+    p: &mut dyn Progress,
+) -> io::Result<()> {
+    {
         for e in m.part_extents(part) {
             let zero = match e.target_type {
                 TARGET_LINEAR if e.target_source == 0 => false,
@@ -316,15 +360,14 @@ pub fn unpack(super_img: &Path, out_dir: &Path, only: Option<&[String]>, p: &mut
                 }
                 dst.write_all(&buf[..n])?;
                 left -= n as u64;
-                done += n as u64;
-                if !p.step(&part.name, done, total) {
+                *done += n as u64;
+                if !p.step(&part.name, *done, total) {
                     return Err(cancelled());
                 }
             }
         }
-        out.push(path);
     }
-    Ok(out)
+    Ok(())
 }
 
 /// lpmake inputs, as upstream `super_r` builds them from the original super's lpdump.
@@ -495,7 +538,7 @@ fn layout(spec: &RepackSpec) -> io::Result<(LpMetadata, Vec<(PathBuf, u64, u64)>
         }
     }
     for (i, p) in partitions.iter().enumerate() {
-        if p.name.is_empty() || p.name.len() > NAME_LEN || partitions[..i].iter().any(|q| q.name == p.name) {
+        if safe_name(&p.name).is_err() || p.name.len() > NAME_LEN || partitions[..i].iter().any(|q| q.name == p.name) {
             return Err(inval(format!("lp: invalid or duplicate partition name {:?}", p.name)));
         }
     }
@@ -669,6 +712,39 @@ mod tests {
         read_metadata(&sup, 1).unwrap();
         flip(8192 + 40);
         assert!(read_metadata(&sup, 1).unwrap_err().to_string().contains("geometry checksum"));
+    }
+
+    /// Rewrite slot 0 (primary + backup) of `sup` with `m`.
+    fn forge(sup: &Path, m: &LpMetadata) {
+        let blob = metadata_blob(m);
+        let mut f = fs::OpenOptions::new().write(true).open(sup).unwrap();
+        for off in [primary_offset(&m.geometry, 0), backup_offset(&m.geometry, 0)] {
+            f.seek(SeekFrom::Start(off)).unwrap();
+            f.write_all(&blob).unwrap();
+        }
+    }
+
+    #[test]
+    fn unpack_rejects_escaping_and_duplicate_names() {
+        let d = tempfile::tempdir().unwrap();
+        let sup = d.path().join("super.img");
+        let s = spec(d.path(), None);
+        let mut bad = s.clone();
+        bad.partitions[0].0 = "../../LPESCAPE".into();
+        assert_eq!(repack(&bad, &sup, &mut Silent).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        repack(&s, &sup, &mut Silent).unwrap();
+        let mut m = read_metadata(&sup, 0).unwrap();
+        m.partitions[0].name = "../ESC".into();
+        forge(&sup, &m);
+        let out = d.path().join("a/out");
+        assert_eq!(unpack(&sup, &out, None, &mut Silent).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(!d.path().join("ESC.img").exists() && !out.exists());
+        m.partitions[0].name = "vendor".into();
+        forge(&sup, &m);
+        assert!(unpack(&sup, &out, None, &mut Silent).unwrap_err().to_string().contains("twice"));
+        m.extents[0].num_sectors = u64::MAX / 256;
+        forge(&sup, &m);
+        assert!(read_metadata(&sup, 0).unwrap_err().to_string().contains("overflow"));
     }
 
     #[test]

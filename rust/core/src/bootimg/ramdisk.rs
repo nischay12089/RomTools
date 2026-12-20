@@ -7,13 +7,16 @@
 
 use super::{align, bad};
 use crate::fsmeta;
+use crate::progress::Capped;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const LZ4_LEGACY_MAGIC: u32 = 0x184C_2102;
 const LZ4_LEGACY_BLOCK: usize = 8 << 20;
+/// Decompressed ramdisk cap (real ones are tens of MiB); stops decompression bombs.
+const MAX_RAMDISK: usize = 512 << 20;
 
 const S_IFMT: u32 = 0o170000;
 const S_IFDIR: u32 = 0o040000;
@@ -47,14 +50,19 @@ pub fn detect(b: &[u8]) -> &'static str {
 }
 
 pub fn decompress(b: &[u8], comp: &str) -> io::Result<Vec<u8>> {
+    decompress_capped(b, comp, MAX_RAMDISK)
+}
+
+fn decompress_capped(b: &[u8], comp: &str, cap: usize) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
+    let mut w = Capped { out: &mut out, cap };
     match comp {
         "gzip" => {
             // Several members may be concatenated; zero padding may follow the last one.
             let mut rest = b;
             while rest.starts_with(&[0x1f, 0x8b]) {
                 let mut d = flate2::bufread::GzDecoder::new(rest);
-                d.read_to_end(&mut out)?;
+                io::copy(&mut d, &mut w)?;
                 rest = d.into_inner();
             }
         }
@@ -68,24 +76,25 @@ pub fn decompress(b: &[u8], comp: &str) -> io::Result<Vec<u8>> {
                     continue; // next concatenated stream
                 }
                 // 0, or a size running past the end, is the trailer some tools append.
-                let Some(chunk) = b.get(pos..pos + n as usize).filter(|_| n != 0) else { break };
+                let end = pos.checked_add(n as usize).unwrap_or(usize::MAX);
+                let Some(chunk) = b.get(pos..end).filter(|_| n != 0) else { break };
                 let got = lz4_flex::block::decompress_into(chunk, &mut block).map_err(err)?;
-                out.extend_from_slice(&block[..got]);
-                pos += n as usize;
+                w.write_all(&block[..got])?;
+                pos = end;
             }
         }
         "lz4" => {
-            lz4_flex::frame::FrameDecoder::new(b).read_to_end(&mut out)?;
+            io::copy(&mut lz4_flex::frame::FrameDecoder::new(b), &mut w)?;
         }
-        "xz" => lzma_rs::xz_decompress(&mut &b[..], &mut out).map_err(err)?,
-        "lzma" => lzma_rs::lzma_decompress(&mut &b[..], &mut out).map_err(err)?,
+        "xz" => lzma_rs::xz_decompress(&mut &b[..], &mut w).map_err(err)?,
+        "lzma" => lzma_rs::lzma_decompress(&mut &b[..], &mut w).map_err(err)?,
         "bzip2" => {
-            bzip2::read::BzDecoder::new(b).read_to_end(&mut out)?;
+            io::copy(&mut bzip2::read::BzDecoder::new(b), &mut w)?;
         }
         "zstd" => {
-            ruzstd::decoding::StreamingDecoder::new(b).map_err(err)?.read_to_end(&mut out)?;
+            io::copy(&mut ruzstd::decoding::StreamingDecoder::new(b).map_err(err)?, &mut w)?;
         }
-        "none" => out.extend_from_slice(b),
+        "none" => w.write_all(b)?,
         _ => return Err(bad(format!("unsupported ramdisk compression {comp}"))),
     }
     Ok(out)
@@ -154,7 +163,9 @@ fn norm(name: &str) -> io::Result<String> {
         match c {
             "" | "." => {}
             ".." => return Err(bad(format!("cpio name escapes the ramdisk: {name}"))),
-            c if c.contains(['\\', ':']) => return Err(bad(format!("cpio name not portable: {name}"))),
+            c if c.contains(['\\', ':']) || c.contains(char::is_control) => {
+                return Err(bad(format!("cpio name not portable: {name:?}")))
+            }
             c => {
                 out.push('/');
                 out.push_str(c);
@@ -264,6 +275,16 @@ pub fn unpack(raw: &[u8], dir: &Path, part: &str) -> io::Result<Result<(&'static
             Err(e) => return Ok(Err(format!("{comp}: {e}"))),
         },
     };
+    // symlink targets with newlines or " -> " cannot go into the manifest: keep the raw blob
+    let bad_link = entries.iter().find(|e| {
+        e.mode & S_IFMT == S_IFLNK && {
+            let t = String::from_utf8_lossy(&e.data);
+            t.contains(char::is_control) || t.contains(" -> ") || e.path.contains(" -> ")
+        }
+    });
+    if let Some(e) = bad_link {
+        return Ok(Err(format!("{comp}: unsafe symlink target at {}", e.path)));
+    }
     let tree = dir.join(part);
     std::fs::create_dir_all(&tree)?;
     let mut meta = Vec::with_capacity(entries.len());
@@ -430,4 +451,20 @@ pub fn pack(dir: &Path, part: &str, comp: &str, sha: &str) -> io::Result<Vec<u8>
         return Ok(raw);
     }
     compress(&cpio, comp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decompression_bomb_is_capped() {
+        let bomb = vec![0u8; 1 << 20];
+        for comp in ["gzip", "lz4_legacy", "lz4", "xz", "lzma", "bzip2", "zstd", "none"] {
+            let z = compress(&bomb, comp).unwrap();
+            let e = decompress_capped(&z, comp, 64 << 10).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{comp}: {e}");
+            assert_eq!(decompress_capped(&z, comp, 1 << 20).unwrap().len(), 1 << 20, "{comp}");
+        }
+    }
 }

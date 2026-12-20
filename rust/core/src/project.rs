@@ -49,15 +49,39 @@ pub fn validate_name(name: &str) -> io::Result<()> {
             "'{name}': no spaces, path separators or characters <>:\"|?* allowed; use letters, numbers, '-' or '_'"
         )));
     }
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.as_bytes()[3].is_ascii_digit());
-    if reserved {
+    if is_device_name(name) {
         return Err(invalid(format!("'{name}' is a reserved Windows device name")));
     }
     Ok(())
+}
+
+fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
+/// Partition/file names read from untrusted images (payload manifest, super metadata) become
+/// `<out_dir>/<name>.img`: only `[A-Za-z0-9_.-]`, no leading/trailing '.', no leading '-'.
+pub(crate) fn safe_name(name: &str) -> io::Result<&str> {
+    let ok = !name.is_empty()
+        && !name.starts_with(['.', '-'])
+        && !name.ends_with('.')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        && !is_device_name(name);
+    if ok {
+        Ok(name)
+    } else {
+        Err(bad_data(format!("unsafe partition name {name:?}")))
+    }
+}
+
+/// A workspace directory is a project only if it holds config/dynamic_partitions.conf,
+/// so user folders placed in the workspace are never listed or deleted.
+fn is_project(dir: &Path) -> bool {
+    dir.join(CONFIG).join(DYN_FILE).is_file()
 }
 
 /// Last `key=` line wins, like upstream getvalue; `#` lines never match.
@@ -121,12 +145,12 @@ impl Workspace {
         fs::write(path, set_value(&text, key, val))
     }
 
-    /// Project names (directories in the workspace), sorted.
+    /// Project names (workspace directories holding config/dynamic_partitions.conf), sorted.
     pub fn list(&self) -> io::Result<Vec<String>> {
         let mut names = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
-            if entry.file_type()?.is_dir() {
+            if entry.file_type()?.is_dir() && is_project(&entry.path()) {
                 if let Ok(name) = entry.file_name().into_string() {
                     names.push(name);
                 }
@@ -139,7 +163,7 @@ impl Workspace {
     fn project(&self, name: &str) -> io::Result<Project> {
         validate_name(name)?;
         let dir = self.root.join(name);
-        if !dir.is_dir() {
+        if !is_project(&dir) {
             return Err(io::Error::new(ErrorKind::NotFound, format!("project '{name}' not found")));
         }
         Ok(Project { name: name.to_string(), dir })
@@ -400,6 +424,29 @@ mod tests {
         ws.delete_all().unwrap();
         assert!(ws.list().unwrap().is_empty());
         assert_eq!(ws.get("allocated_threads").unwrap().as_deref(), Some("none"));
+    }
+
+    #[test]
+    fn delete_all_spares_non_project_folders() {
+        let (_tmp, ws) = workspace();
+        ws.create("rom").unwrap();
+        fs::create_dir_all(ws.root.join("Photos/config")).unwrap();
+        fs::write(ws.root.join("Photos/keep.jpg"), "x").unwrap();
+        assert_eq!(ws.list().unwrap(), ["rom"]);
+        assert_eq!(ws.delete("Photos").unwrap_err().kind(), ErrorKind::NotFound);
+        ws.delete_all().unwrap();
+        assert!(ws.root.join("Photos/keep.jpg").is_file());
+        assert!(!ws.root.join("rom").exists());
+    }
+
+    #[test]
+    fn safe_name_rules() {
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "C:x", ".hidden", "-x", "x.", "a b", "a\nb", "con"] {
+            assert!(safe_name(bad).is_err(), "{bad:?}");
+        }
+        for good in ["system", "system_a", "odm_dlkm", "vendor-boot", "a.b"] {
+            assert_eq!(safe_name(good).unwrap(), good);
+        }
     }
 
     #[test]
