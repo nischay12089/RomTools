@@ -60,6 +60,11 @@ export global AppState {
     in property <string> project-name;
     in property <[FileItem]> files;
     in property <int> input-count;
+    in property <string> project-facts;     // idle detail pane: "7 files in Input · 0 unpacked · 1 in Output"
+    in property <string> project-path;
+    // theme: 0 System, 1 Light, 2 Dark
+    in-out property <int> theme-mode: 0;
+    in-out property <bool> os-dark;
     in-out property <int> selected: -1;
 
     // detail panel
@@ -136,6 +141,8 @@ export global AppState {
     callback retry();
     callback select-result();
     callback set-workspace(string);
+    callback add-files();
+    callback files-picked(string);          // newline-separated paths from the system picker
     callback grant-storage();
     callback use-app-storage();
 }

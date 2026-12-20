@@ -8,7 +8,7 @@ import "fonts/Archivo-Bold.ttf";
 import "fonts/RedHatMono-Regular.ttf";
 import { Theme } from "theme.slint";
 import { AppState, FileItem, OpRow, ToolGroup, LogLine, CheckItem, Field } from "state.slint";
-import { PrimaryBtn, TextBtn, DangerBtn } from "widgets.slint";
+import { PrimaryBtn, TextBtn, DangerBtn, Icon, IconBtn } from "widgets.slint";
 import { FilesList, DetailPanel, ToolsPage, SettingsPage, StorageScreen, FirstRunScreen, StatusBar, LogPanel, OperationSheet, Dialog } from "pages.slint";
 
 export { Theme, AppState, FileItem, OpRow, ToolGroup, LogLine, CheckItem, Field }
@@ -17,9 +17,11 @@ export { Theme, AppState, FileItem, OpRow, ToolGroup, LogLine, CheckItem, Field 
 component NavItem inherits Rectangle {
     in property <string> text;
     in property <string> tip;
+    in property <string> icon;
     in property <bool> active;
     in property <bool> vertical;
     callback clicked;
+    property <bool> kbd;
     min-height: root.vertical ? 64px : Theme.row-h;
     vertical-stretch: 0;
     accessible-role: button;
@@ -29,6 +31,7 @@ component NavItem inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     forward-focus: fs;
     fs := FocusScope {
+        focus-gained(r) => { root.kbd = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if e.text == " " || e.text == "\n" { root.clicked(); return accept; }
             reject
@@ -42,7 +45,7 @@ component NavItem inherits Rectangle {
         height: root.vertical ? 32px : parent.height;
         border-radius: root.vertical ? 16px : Theme.r-md;
         background: root.active ? Theme.selection : ta.has-hover ? Theme.sunken : transparent;
-        border-width: fs.has-focus ? 2px : 0;
+        border-width: fs.has-focus && root.kbd ? 2px : 0;
         border-color: Theme.focus;
         if root.active && !root.vertical : Rectangle {
             x: Theme.sp-4;
@@ -52,17 +55,23 @@ component NavItem inherits Rectangle {
             border-radius: 3px;
             background: Theme.primary;
         }
-        if root.active && root.vertical : Rectangle {
+        // phone: icon centred in the pill (D3A gives the phone a pill only, no dot)
+        if root.vertical : Icon {
+            name: root.icon;
+            size: 22px;
             x: (parent.width - self.width) / 2;
-            y: parent.height - 3px;
-            width: 6px;
-            height: 6px;
-            border-radius: 3px;
-            background: Theme.primary;
+            y: (parent.height - self.height) / 2;
+            color: root.active ? Theme.text : Theme.text-muted;
+        }
+        if !root.vertical : Icon {
+            name: root.icon;
+            x: Theme.sp-4 + 6px + Theme.sp-3;
+            y: (parent.height - self.height) / 2;
+            color: root.active ? Theme.text : Theme.text-muted;
         }
     }
     Text {
-        x: root.vertical ? 0 : Theme.sp-3 + Theme.sp-4 + 6px + Theme.sp-3;
+        x: root.vertical ? 0 : Theme.sp-3 + Theme.sp-4 + 6px + Theme.sp-3 + Theme.icon + Theme.sp-3;
         y: root.vertical ? 42px : 0;
         width: root.vertical ? parent.width : parent.width - self.x;
         height: root.vertical ? self.preferred-height : parent.height;
@@ -104,9 +113,9 @@ component ProjectSwitcher inherits HorizontalLayout {
         horizontal-stretch: 1;
         selected => { AppState.pick-project(self.current-index); }
     }
-    TextBtn {
-        text: "•••";
-        a11y-label: "Project menu";
+    IconBtn {
+        icon: "ellipsis";
+        label: "Project menu";
         clicked => { root.menu-open = !root.menu-open; }
     }
 }
@@ -127,7 +136,8 @@ export component AppWindow inherits Window {
 
     init => {
         // Follow the OS; with no signal, light (D3A).
-        Theme.dark = Palette.color-scheme == ColorScheme.dark;
+        AppState.os-dark = Palette.color-scheme == ColorScheme.dark;
+        Theme.dark = AppState.os-dark;
         Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
         keys.focus();
     }
@@ -179,10 +189,10 @@ export component AppWindow inherits Window {
                         ProjectSwitcher { menu-open <=> root.menu-open; }
                     }
                     Rectangle { height: Theme.sp-5; }
-                    NavItem { text: "Files"; tip: "Your firmware files and what you can do with them (Ctrl+1)"; active: AppState.page == 0; clicked => { AppState.navigate(0); } }
-                    NavItem { text: "Tools"; tip: "Every tool, grouped by job (Ctrl+2)"; active: AppState.page == 1; clicked => { AppState.navigate(1); } }
+                    NavItem { icon: "folder"; text: "Files"; tip: "Your firmware files and what you can do with them (Ctrl+1)"; active: AppState.page == 0; clicked => { AppState.navigate(0); } }
+                    NavItem { icon: "wrench"; text: "Tools"; tip: "Every tool, grouped by job (Ctrl+2)"; active: AppState.page == 1; clicked => { AppState.navigate(1); } }
                     Rectangle { vertical-stretch: 1; }
-                    NavItem { text: "Settings"; tip: "Projects folder, theme, what works on this device (Ctrl+,)"; active: AppState.page == 2; clicked => { AppState.navigate(2); } }
+                    NavItem { icon: "sliders"; text: "Settings"; tip: "Projects folder, theme, what works on this device (Ctrl+,)"; active: AppState.page == 2; clicked => { AppState.navigate(2); } }
                 }
                 Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
             }
@@ -220,6 +230,10 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                         ProjectSwitcher { menu-open <=> root.menu-open; }
                     }
+                    if AppState.project-index >= 0 : VerticalLayout {
+                        alignment: center;
+                        IconBtn { icon: "plus"; label: "Add firmware files"; clicked => { AppState.add-files(); } }
+                    }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
             }
@@ -251,9 +265,9 @@ export component AppWindow inherits Window {
                 background: Theme.panel;
                 Rectangle { height: 1px; y: 0; background: Theme.border; }
                 HorizontalLayout {
-                    NavItem { vertical: true; text: "Files"; active: AppState.page == 0; clicked => { AppState.navigate(0); } }
-                    NavItem { vertical: true; text: "Tools"; active: AppState.page == 1; clicked => { AppState.navigate(1); } }
-                    NavItem { vertical: true; text: "Settings"; active: AppState.page == 2; clicked => { AppState.navigate(2); } }
+                    NavItem { vertical: true; icon: "folder"; text: "Files"; active: AppState.page == 0; clicked => { AppState.navigate(0); } }
+                    NavItem { vertical: true; icon: "wrench"; text: "Tools"; active: AppState.page == 1; clicked => { AppState.navigate(1); } }
+                    NavItem { vertical: true; icon: "sliders"; text: "Settings"; active: AppState.page == 2; clicked => { AppState.navigate(2); } }
                 }
             }
         }
@@ -262,16 +276,28 @@ export component AppWindow inherits Window {
         if AppState.screen == 2 : FirstRunScreen { }
 
         // Narrow: detail panel as a bottom sheet
+        // stops above the 72px bottom bar so tabs stay reachable
         if !root.wide && AppState.page == 0 && AppState.selected >= 0 && !root.any-modal && !AppState.log-open : Rectangle {
+            height: parent.height - 72px;
+            y: 0;
             background: Theme.scrim;
             TouchArea { clicked => { AppState.selected = -1; } }
-            Rectangle {
-                y: parent.height * 0.3;
-                height: parent.height * 0.7;
+            sheet := Rectangle {
+                height: min(parent.height * 0.85, 420px);
+                y: parent.height - self.height;
                 background: Theme.panel;
-                border-radius: Theme.r-lg;
+                border-top-left-radius: Theme.r-lg;
+                border-top-right-radius: Theme.r-lg;
                 TouchArea { }
-                DetailPanel { }
+                Rectangle { y: Theme.sp-3; x: (parent.width - 32px) / 2; width: 32px; height: 4px; border-radius: 2px; background: Theme.border; }
+                detail := DetailPanel { y: 40px; height: parent.height - 40px; }
+                HorizontalLayout {
+                    y: Theme.sp-1;
+                    height: 36px;
+                    alignment: end;
+                    padding-right: Theme.sp-3;
+                    TextBtn { text: "Close"; strong: false; clicked => { AppState.selected = -1; } }
+                }
             }
         }
         // Narrow: log as a sheet
@@ -309,7 +335,7 @@ export component AppWindow inherits Window {
             width: root.wide ? min(560px, parent.width - 48px) : parent.width;
             height: root.wide ? min(parent.height - 48px, max(320px, self.preferred-height)) : parent.height * 0.9;
             x: (parent.width - self.width) / 2;
-            y: root.wide ? (parent.height - self.height) / 2 : parent.height - self.height;
+            y: root.wide ? (parent.height - self.height) / 2 : parent.height - self.height - root.safe-area-insets.bottom;
         }
     }
 

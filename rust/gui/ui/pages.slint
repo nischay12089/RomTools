@@ -2,7 +2,7 @@
 import { ListView, ScrollView, LineEdit, ComboBox, CheckBox, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { AppState, OpRow, FileItem, ToolGroup } from "state.slint";
-import { PrimaryBtn, TextBtn, DangerBtn, Disclosure, OpLine, FileRowView, ProgressLine, Heading, Body } from "widgets.slint";
+import { PrimaryBtn, TextBtn, DangerBtn, Disclosure, OpLine, FileRowView, ProgressLine, Heading, Body, Icon } from "widgets.slint";
 
 component ViewTitle inherits Text {
     font-size: Theme.fs-view;
@@ -23,6 +23,15 @@ export component FilesList inherits Rectangle {
             padding-right: Theme.pad-x;
             spacing: Theme.sp-3;
             ViewTitle { text: "Files"; horizontal-stretch: 1; }
+            if AppState.project-index >= 0 && AppState.input-count > 0 : VerticalLayout {
+                alignment: center;
+                TextBtn {
+                    text: "Add firmware files";
+                    icon: "plus";
+                    enabled: !AppState.running;
+                    clicked => { AppState.add-files(); }
+                }
+            }
             if AppState.project-index >= 0 : VerticalLayout {
                 alignment: center;
                 TextBtn {
@@ -52,17 +61,18 @@ export component FilesList inherits Rectangle {
             spacing: Theme.sp-4;
             alignment: start;
             Heading { text: "Add firmware to " + AppState.project-name; }
-            Body { text: "Copy an OTA zip, payload.bin, super.img or partition images into the Input folder, then refresh."; }
+            Body { text: "Copy firmware files here: an OTA zip, payload.bin, super.img or partition images."; }
             HorizontalLayout {
                 alignment: start;
                 spacing: Theme.sp-3;
                 PrimaryBtn {
+                    text: "Add firmware files";
+                    enabled: !AppState.running;
+                    clicked => { AppState.add-files(); }
+                }
+                if root.compact : TextBtn {
                     text: "Open Input folder";
                     clicked => { AppState.open-folder("input"); }
-                }
-                TextBtn {
-                    text: "Refresh files";
-                    clicked => { AppState.refresh(); }
                 }
             }
         }
@@ -99,7 +109,32 @@ export component DetailPanel inherits Rectangle {
     changed visible => { }
     if AppState.selected < 0 : VerticalLayout {
         padding: Theme.sp-6;
+        spacing: Theme.sp-3;
         alignment: start;
+        if AppState.project-index >= 0 : Text {
+            text: AppState.project-name;
+            font-size: Theme.fs-title;
+            font-weight: Theme.fw-semi;
+            color: Theme.text;
+        }
+        if AppState.project-index >= 0 : Text {
+            text: AppState.project-facts;
+            font-size: Theme.fs-label;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        if AppState.project-index >= 0 : HorizontalLayout {
+            alignment: start;
+            Disclosure { text: "Show full path"; muted: true; open <=> root.path-open; }
+        }
+        if AppState.project-index >= 0 && root.path-open : TextInput {
+            text: AppState.project-path;
+            read-only: true;
+            wrap: char-wrap;
+            font-size: Theme.fs-caption;
+            color: Theme.text-muted;
+        }
+        Rectangle { height: Theme.sp-3; }
         Body { text: "Select a file to see what you can do with it."; }
     }
     if AppState.selected >= 0 : sv := ScrollView {
@@ -186,7 +221,18 @@ export component DetailPanel inherits Rectangle {
                     clicked => { AppState.open-folder("selected"); }
                 }
             }
-            if root.more-open : VerticalLayout {
+            // More actions: a bg card under its button (D3A); inline and indented on touch
+            if root.more-open : Rectangle {
+              background: Theme.touch ? transparent : Theme.bg;
+              border-radius: Theme.r-lg;
+              border-width: Theme.touch ? 0 : 1px;
+              border-color: Theme.border;
+              drop-shadow-blur: Theme.touch ? 0 : 16px;
+              drop-shadow-offset-y: 6px;
+              drop-shadow-color: Theme.shadow;
+              VerticalLayout {
+                padding: Theme.sp-1;
+                padding-left: Theme.touch ? Theme.sp-3 : Theme.sp-1;
                 spacing: Theme.sp-1;
                 for op in AppState.more-ops : OpLine {
                     op: op;
@@ -204,6 +250,7 @@ export component DetailPanel inherits Rectangle {
                 if root.na-open : VerticalLayout {
                     for op in AppState.na-ops : OpLine { op: op; }
                 }
+              }
             }
         }
     }
@@ -314,15 +361,40 @@ export component SettingsPage inherits Rectangle {
                 }
                 Rectangle { height: Theme.sp-4; }
                 Heading { text: "Appearance"; }
+                Text { text: "Theme"; font-size: Theme.fs-label; font-weight: Theme.fw-medium; color: Theme.text; }
                 HorizontalLayout {
                     alignment: start;
                     spacing: Theme.sp-2;
-                    Disclosure {
-                        text: Theme.dark ? "Theme: Dark" : "Theme: Light";
-                        muted: true;
-                        open: false;
-                        TouchArea { clicked => { Theme.dark = !Theme.dark; Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; } }
+                    for m[i] in ["System", "Light", "Dark"] : Rectangle {
+                        min-height: Theme.touch ? 48px : 32px;
+                        min-width: mt.preferred-width + 2 * Theme.sp-4;
+                        border-radius: Theme.r-md;
+                        border-width: 1px;
+                        border-color: i == AppState.theme-mode ? Theme.text : Theme.border-strong;
+                        background: i == AppState.theme-mode ? Theme.selection : transparent;
+                        accessible-role: radio-button;
+                        accessible-checked: i == AppState.theme-mode;
+                        accessible-label: "Theme: " + m;
+                        accessible-action-default => { ta.clicked(); }
+                        ta := TouchArea {
+                            clicked => {
+                                AppState.theme-mode = i;
+                                Theme.dark = i == 2 || (i == 0 && AppState.os-dark);
+                                Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
+                            }
+                        }
+                        mt := Text {
+                            text: m;
+                            font-size: Theme.fs-body;
+                            font-weight: i == AppState.theme-mode ? Theme.fw-semi : Theme.fw-regular;
+                            color: Theme.text;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
+                }
+                HorizontalLayout {
+                    alignment: start;
                     Disclosure {
                         text: Theme.reduce-motion ? "Reduce motion: On" : "Reduce motion: Off";
                         muted: true;

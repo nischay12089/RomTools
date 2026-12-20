@@ -47,3 +47,8 @@
 - Simplified IA (`design/simplify.md`): 3 destinations (Files/Tools/Settings). One primary action per file, plus "More actions" and a collapsed "Not available". Details and log are hidden by default.
 - Plain-language copy deck (`design/copy.md`) applied to all strings.
 - Android: the APK runs on device and All files access was granted by the user. Known issues being fixed: status-bar overlap (fix built, not yet installed because the phone is disconnected), stray nav indicator, one ambiguous disabled label.
+
+## 2026-12-20 — Milestone 6: critique fixes + D4 direction
+
+- Design critic scored v3 24/40 (`design/reports/critique-v3.md`). 14 of 15 fixes applied: Lucide icons (ISC), Add firmware files (copies into Input), Android safe areas, sheet with handle/Close, More actions popover card, friendly labels, keyboard-only focus ring, System/Light/Dark theme setting, empty states. The fixed APK was installed on the device earlier (no crash).
+- User asked for a pro desktop feel "like the Claude Code desktop app" plus smooth animations, so there is a new direction D4 (inspiration only, no Anthropic branding/fonts): warm graphite dark-first, teal accent, Newsreader + Hanken Grotesk + Geist Mono (OFL). Pending user approval; motion spec in progress.

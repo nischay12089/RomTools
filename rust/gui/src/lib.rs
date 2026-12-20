@@ -75,6 +75,11 @@ fn op_row(o: &ops::OpDef) -> OpRow {
     OpRow { id: o.id.into(), title: o.button.into(), desc: o.desc.into(), enabled: reason.is_empty(), reason: reason.into() }
 }
 
+/// Tools page / Settings rows use the list title (unique names).
+fn list_row(o: &ops::OpDef) -> OpRow {
+    OpRow { title: ops::list_title(o).into(), ..op_row(o) }
+}
+
 fn name_of(p: &Path) -> String {
     ops::file_name(p)
 }
@@ -187,6 +192,7 @@ fn refresh(ui: &AppWindow, st: &Shared) {
     let mut items = Vec::new();
     let mut rows = Vec::new();
     let mut input_count = 0;
+    let files = |n: usize| if n == 1 { "1 file".to_string() } else { format!("{n} files") };
     if let Some(prj) = b.prj.clone() {
         let input = file_rows(&prj.input(), Section::Input);
         input_count = input.len();
@@ -203,8 +209,11 @@ fn refresh(ui: &AppWindow, st: &Shared) {
         dirs.extend(boots.into_iter().map(|p| folder_row(p, Kind::BootDir)));
         let output = file_rows(&prj.output(), Section::Output);
 
-        let mut section = |title: String, empty: &str, list: Vec<(FileItem, Entry)>| {
-            items.push(FileItem { row: 0, name: title.into(), ..Default::default() });
+        let facts = format!("{} in Input · {} unpacked · {} in Output", files(input.len()), dirs.len(), output.len());
+        s.set_project_facts(facts.into());
+        s.set_project_path(prj.dir.display().to_string().into());
+        let mut section = |title: &str, count: String, empty: &str, list: Vec<(FileItem, Entry)>| {
+            items.push(FileItem { row: 0, name: title.into(), kind: count.into(), ..Default::default() });
             rows.push(None);
             if list.is_empty() {
                 items.push(FileItem { row: 2, name: empty.into(), ..Default::default() });
@@ -215,14 +224,9 @@ fn refresh(ui: &AppWindow, st: &Shared) {
                 rows.push(Some(e));
             }
         };
-        let files = |n: usize| if n == 1 { "1 file".to_string() } else { format!("{n} files") };
-        section(
-            format!("Input · {}", files(input.len())),
-            "Copy firmware files here: an OTA zip, payload.bin, super.img or partition images.",
-            input,
-        );
-        section(format!("Unpacked folders · {}", dirs.len()), "Folders appear here after you unpack a partition or boot image.", dirs);
-        section(format!("Output · {}", files(output.len())), "Repacked and converted files appear here.", output);
+        section("Input", files(input.len()), "Copy firmware files here: an OTA zip, payload.bin, super.img or partition images.", input);
+        section("Unpacked folders", dirs.len().to_string(), "Folders appear here after you unpack a partition or boot image.", dirs);
+        section("Output", files(output.len()), "Repacked and converted files appear here.", output);
     }
     let prev = b.selected.and_then(|i| b.rows.get(i)).and_then(|r| r.as_ref()).map(|e| e.path.clone());
     b.rows = rows;
@@ -578,6 +582,26 @@ fn run_sheet(ui: &AppWindow, st: &Shared, runner: &Runner) {
     }
 }
 
+/// System file picker without a dialog crate: Windows Forms via PowerShell, zenity on Linux.
+/// Returns newline-separated paths, or "" when cancelled / unavailable.
+fn pick_files() -> String {
+    let out = if cfg!(windows) {
+        let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; \
+            $d.Title = 'Add firmware files'; $d.Multiselect = $true; if ($d.ShowDialog() -eq 'OK') { $d.FileNames -join \"`n\" }";
+        let mut c = std::process::Command::new("powershell");
+        c.args(["-NoProfile", "-STA", "-Command", script]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        c.output()
+    } else {
+        std::process::Command::new("zenity").args(["--file-selection", "--multiple", "--separator=\n", "--title=Add firmware files"]).output()
+    };
+    out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+}
+
 fn open_path(ui: &AppWindow, p: &Path) {
     if cfg!(target_os = "android") {
         ui.global::<AppState>().set_notice(format!("{}", p.display()).into());
@@ -666,7 +690,7 @@ fn build(ui: &AppWindow, st: Shared) {
         .iter()
         .enumerate()
         .map(|(i, (title, sub))| {
-            let rows: Vec<OpRow> = ops::OPS.iter().filter(|o| o.group == i as i32 + 1).map(op_row).collect();
+            let rows: Vec<OpRow> = ops::OPS.iter().filter(|o| o.group == i as i32 + 1).map(list_row).collect();
             ToolGroup {
                 title: (*title).into(),
                 subtitle: (*sub).into(),
@@ -680,7 +704,7 @@ fn build(ui: &AppWindow, st: Shared) {
         ops::OPS
             .iter()
             .filter(|o| o.req != ops::Req::None)
-            .map(|o| OpRow { reason: ops::long_reason(o).into(), ..op_row(o) })
+            .map(|o| OpRow { reason: ops::long_reason(o).into(), ..list_row(o) })
             .collect(),
     ));
     s.set_log(vec_model(Vec::<LogLine>::new()));
@@ -856,6 +880,35 @@ fn build(ui: &AppWindow, st: Shared) {
         cb!(on_cancel_op, |ui, _st| {
             cancel.store(true, Relaxed);
             ui.global::<AppState>().set_status_lead("Stopping…".into());
+        });
+    }
+    cb!(on_add_files, |ui, st| {
+        if st.borrow().prj.is_none() {
+            ui.global::<AppState>().set_notice("Create or open a project first.".into());
+            return;
+        }
+        if cfg!(target_os = "android") {
+            // shortcut: NativeActivity cannot receive a picker result without Java glue; copy with a file manager for now.
+            let p = st.borrow().prj.as_ref().map(|p| p.input().display().to_string()).unwrap_or_default();
+            ui.global::<AppState>().set_notice(format!("Copy firmware files into {p} with a file manager, then refresh.").into());
+            return;
+        }
+        let w = ui.as_weak();
+        std::thread::spawn(move || {
+            let picked = pick_files();
+            if !picked.is_empty() {
+                post(&w, move |ui| ui.global::<AppState>().invoke_files_picked(picked.into()));
+            }
+        });
+    });
+    {
+        let runner = runner.clone();
+        cb!(on_files_picked, |ui, st, list: SharedString| {
+            let Some(prj) = st.borrow().prj.clone() else { return };
+            let checks: Vec<(String, PathBuf, bool)> =
+                list.lines().filter(|l| !l.trim().is_empty()).map(|l| (String::new(), PathBuf::from(l.trim()), true)).collect();
+            let c = ops::Ctx { prj, input: None, fields: vec![], choice: 0, checks };
+            run_ctx(&ui, st, &runner, "add_files", c);
         });
     }
     cb!(on_set_workspace, |ui, st, path: SharedString| {

@@ -1,0 +1,102 @@
+// RomTools design tokens, direction D4 "Studio" (calm desktop studio).
+// Drop-in for rust/gui/ui/theme.slint: every existing property name kept with the same role; additions marked NEW.
+// Text tokens measured >= 4.78:1 (dark) / >= 4.71:1 (light) on bg, panel, sunken, surface, selection and hover.
+// Fonts to bundle (SIL OFL 1.1, static TTF):
+//   Newsreader16pt-Medium.ttf, Newsreader16pt-Regular.ttf  (github.com/productiontype/Newsreader fonts/static/ttf) -> family "Newsreader 16pt"
+//   HankenGrotesk-Regular/Medium/SemiBold.ttf               (github.com/marcologous/hanken-grotesk fonts/ttf)      -> family "Hanken Grotesk"
+//   GeistMono-Regular.ttf                                   (github.com/vercel/geist-font release zip, static)      -> family "Geist Mono"
+// Set `dark` from Palette.color-scheme (follow OS; fallback DARK). Set `touch` true on Android.
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <bool> touch: false;
+
+    // surfaces: warm graphite (dark) / clean near-neutral white (light). No navy, no cream.
+    out property <color> bg:            dark ? #1F1E1C : #FFFFFF;   // working area (file list)
+    out property <color> panel:         dark ? #191817 : #F6F6F4;   // sidebar, status bar: one step quieter than bg
+    out property <color> sunken:        dark ? #151413 : #F0F0ED;   // log, inputs
+    out property <color> selection:     dark ? #302E2B : #EBEBE7;   // selected row / nav item: NEUTRAL, never accent
+    out property <color> surface:       dark ? #262523 : #FFFFFF;   // NEW detail card, menus, dialogs (the one raised level)
+    out property <color> hover:         dark ? #292825 : #F2F2EF;   // NEW row / nav / text-button hover
+    // text
+    out property <color> text:          dark ? #ECE9E4 : #1C1B19;
+    out property <color> text-muted:    dark ? #B5B0A8 : #57544F;
+    out property <color> text-faint:    dark ? #9E9991 : #65615C;
+    // lines: barely there
+    out property <color> border:        dark ? #302E2B : #E4E3DF;   // decorative hairlines, card outlines
+    out property <color> border-strong: dark ? #7A756D : #8A867F;   // input outlines, >= 3.1:1
+    out property <color> focus:         dark ? #62B8BF : #0F7178;   // 2px accent ring with a 2px bg-coloured gap
+    // identity: ONE accent, deep sea-glass teal. Used for: primary fill, focus ring, progress. Nothing else.
+    out property <color> primary:       dark ? #62B8BF : #0F7178;
+    out property <color> primary-hover: dark ? #80C9CF : #0B5C62;   // NEW
+    out property <color> on-primary:    dark ? #0E1414 : #FFFFFF;   // 8.1:1 dark / 5.75:1 light
+    out property <color> segment:       dark ? #7A756D : #8A867F;
+    out property <color> track:         dark ? #35332F : #E4E3DF;   // NEW progress channel
+    // status (text-safe on every surface; always icon + word; error never a fill)
+    out property <color> running:       dark ? #72C2C8 : #0F6E75;   // running verb: the accent family
+    out property <color> success:       dark ? #7CCB8A : #1A7339;
+    out property <color> warning:       dark ? #E3B458 : #875800;
+    out property <color> error:         dark ? #F2877E : #B3261E;
+    out property <color> disabled:      dark ? #9E9991 : #65615C;
+    // overlays
+    out property <color> scrim:         dark ? #0000008C : #1C1B1952;
+    out property <color> shadow:        dark ? #00000073 : #1C1B191F;
+
+    // type: serif for page titles and the selected file's name only; sans for every UI word; mono for sizes and log
+    in-out property <string> font-sans:  "Hanken Grotesk";
+    in-out property <string> font-mono:  "Geist Mono";
+    in-out property <string> font-serif: "Newsreader 16pt";      // NEW
+    out property <int> fw-regular: 400;   // NEW
+    out property <int> fw-medium:  500;   // NEW
+    out property <int> fw-semi:    600;   // NEW
+    out property <int> fw-bold:    700;   // NEW rarely; serif titles use 500
+    out property <length> fs-caption:   touch ? 13px : 12px;
+    out property <length> fs-label:     touch ? 14px : 13px;
+    out property <length> fs-body:      touch ? 16px : 14px;
+    out property <length> fs-title:     touch ? 20px : 19px;    // serif: detail-card file name
+    out property <length> fs-view:      touch ? 26px : 28px;    // serif: page titles (Files, Tools, Settings)
+    out property <length> fs-display:   touch ? 30px : 34px;    // NEW serif: empty states, first run
+    out property <length> fs-mono:      touch ? 12px : 12px;    // log lines
+    out property <length> fs-mono-data: touch ? 13px : 12px;    // sizes (tabular by design)
+
+    // space (Slint logical px = dp on Android). Density 5: roomy.
+    out property <length> sp-1: 2px;
+    out property <length> sp-2: 4px;
+    out property <length> sp-3: 8px;
+    out property <length> sp-4: 12px;
+    out property <length> sp-5: 16px;
+    out property <length> sp-6: 24px;
+    out property <length> sp-7: 32px;
+    out property <length> sp-8: 48px;   // NEW
+
+    // sizes
+    out property <length> row-h:       touch ? 60px : 38px;
+    out property <length> row-h-dense: touch ? 24px : 22px;
+    out property <length> control-h:   touch ? 48px : 36px;
+    out property <length> toolbar-h:   touch ? 64px : 64px;
+    out property <length> sidebar-w:   252px;
+    out property <length> detail-w:    360px;                 // NEW
+    out property <length> content-max: 880px;                 // NEW file list never wider than this
+    out property <length> pad-x:       touch ? 16px : 14px;
+    out property <length> icon:        touch ? 22px : 18px;
+    out property <length> extent-h:    touch ? 4px : 3px;     // progress line
+    out property <length> segment-min: 6px;
+    out property <length> segment-gap: 2px;
+
+    // radii: soft
+    out property <length> r-sm: 6px;    // rows, nav items, text buttons
+    out property <length> r-md: 9px;    // buttons, inputs, menu items
+    out property <length> r-lg: 12px;   // detail card, menus
+    out property <length> r-xl: 16px;   // NEW dialogs, bottom sheets
+    out property <length> r-pill: 999px; // NEW progress ends, phone nav pill
+
+    // motion: smooth, short, never decorative. Easing lives in MASTER.md (Slint globals cannot hold easing).
+    in-out property <bool> reduce-motion: false;
+    out property <duration> t-press:    reduce-motion ? 0ms : 90ms;
+    out property <duration> t-hover:    reduce-motion ? 0ms : 120ms;   // NEW
+    out property <duration> t-in:       reduce-motion ? 0ms : 180ms;
+    out property <duration> t-out:      reduce-motion ? 0ms : 120ms;
+    out property <duration> t-sheet:    reduce-motion ? 0ms : 260ms;
+    out property <duration> t-page:     reduce-motion ? 0ms : 220ms;   // NEW page cross-fade + 6px rise
+    out property <duration> t-progress: reduce-motion ? 0ms : 400ms;   // NEW progress width glide between updates
+    out property <length>   rise:       reduce-motion ? 0px : 6px;     // NEW entrance offset
+}

@@ -44,7 +44,7 @@ impl Kind {
             Kind::Boot => boot_flavour(name).0,
             Kind::PartDir => "folder",
             Kind::BootDir => "boot folder",
-            Kind::Unknown => "?",
+            Kind::Unknown => "unrecognized",
         }
     }
     /// Long type for the detail panel.

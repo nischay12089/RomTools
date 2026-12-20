@@ -49,8 +49,8 @@ pub const OPS: &[OpDef] = &[
     op("inc_repack", 1, "Make dat.br files", "Turn selected images into .new.dat.br files for a flashable zip", "Make dat.br files", "Converting", Req::None),
     op("unpack_fs", 2, "Unpack to folder", "Extract the files from this partition into a folder you can edit", "Unpack {name}", "Unpacking", Req::None),
     op("unpack_f2fs", 2, "Unpack to folder", "Extract the files from this F2FS partition into a folder", "Unpack {name}", "Unpacking", Req::Tool("extract.f2fs")),
-    op("repack_fs", 2, "Repack partition", "Build a flashable image from this folder", "Repack {name}", "Building", Req::Tool("make_ext4fs and e2fsdroid · mkfs.erofs · mkfs.f2fs")),
-    op("convert_fs", 2, "Convert filesystem", "Change this image to ext4, EROFS or F2FS. Files inside stay the same.", "Convert {name}", "Converting", Req::Tool("mkfs.erofs · make_ext4fs and e2fsdroid · mkfs.f2fs")),
+    op("repack_fs", 2, "Repack partition", "Build a flashable image from this folder", "Repack {name}", "Building", Req::Tool("make_ext4fs and e2fsdroid, mkfs.erofs or mkfs.f2fs")),
+    op("convert_fs", 2, "Convert filesystem", "Change this image to ext4, EROFS or F2FS. Files inside stay the same.", "Convert {name}", "Converting", Req::Tool("mkfs.erofs, make_ext4fs and e2fsdroid, or mkfs.f2fs")),
     op("rebuild_ext4", 2, "Rebuild ext4", "Rebuild this image from its own files. Removes AVB and dm-verity.", "Rebuild {name}", "Building", Req::Tool("make_ext4fs and e2fsdroid")),
     op("mount", 2, "Mount image", "Open this image read-write so you can edit it in place", "Mount {name}", "Mounting", ROOT),
     op("umount", 2, "Unmount image", "Unmount and optionally shrink or grow the image", "Unmount {name}", "Unmounting", ROOT),
@@ -65,6 +65,8 @@ pub const OPS: &[OpDef] = &[
     op("chunk_comp", 4, "Split into chunks", "Split this image into sparsechunk files for fastboot", "Split into chunks", "Splitting", Req::None),
     op("zstd_comp", 4, "Compress with zstd", "Save a smaller .zst copy of this file in Output", "Compress with zstd", "Compressing", Req::None),
     op("zstd_decomp", 4, "Decompress file", "Unpack this .zst file into Input", "Decompress file", "Decompressing", Req::None),
+    // group -1: not listed in Tools (the Files "Add firmware files" button)
+    op("add_files", -1, "Add firmware files", "Copy firmware files into Input", "Add firmware files", "Copying", Req::None),
     op("merge_oplus", 5, "Merge OPLUS metadata", "Merge my_* partition fs_config and file_contexts into the main ones", "Merge OPLUS metadata", "Merging", Req::NotInCore),
     op("merge_nondyn", 5, "Merge into system", "Merge product and system_ext fs_config and file_contexts into system", "Merge into system", "Merging", Req::NotInCore),
     op("autogen_meta", 5, "Add file metadata", "Add fs_config and file_contexts lines for files you added", "Add metadata for new files", "Adding", Req::NotInCore),
@@ -96,6 +98,11 @@ pub fn platform_word() -> &'static str {
     } else {
         "this build"
     }
+}
+
+/// Name in lists outside the detail panel, where two "Unpack to folder" rows would look the same.
+pub fn list_title(o: &OpDef) -> &'static str {
+    if o.id == "unpack_f2fs" { "Unpack F2FS partition" } else { o.button }
 }
 
 /// Short reason shown everywhere (copy.md §7). Empty = available.
@@ -346,6 +353,7 @@ pub fn dest(id: &str, prj: &Project, input: Option<&Path>, fields: &[String]) ->
         }
         "boot_unpack" => prj.dir.join("boot").join(stem(&inp)),
         "boot_repack" => keep_both(prj.output().join(format!("{}.img", file_name(&inp)))),
+        "add_files" => prj.input(),
         _ => prj.output(),
     }
 }
@@ -678,9 +686,46 @@ pub fn plan(id: &str, c: Ctx) -> Result<Plan, String> {
                 Ok(msg)
             })
         }
+        "add_files" => {
+            if checked.is_empty() {
+                return Err("Select a file first.".into());
+            }
+            Box::new(move |pr, log| {
+                let total: u64 = checked.iter().map(|x| fs::metadata(&x.1).map_or(0, |m| m.len())).sum();
+                let mut done = 0u64;
+                fs::create_dir_all(&d)?;
+                for (_, src) in &checked {
+                    let dst = keep_both(d.join(file_name(src)));
+                    let r = copy_with_progress(src, &dst, &mut done, total, pr);
+                    single(dst.clone(), r)?;
+                    log("INFO", format!("input/{}", file_name(&dst)));
+                }
+                Ok(format!("Copied {} files to Input.", checked.len()))
+            })
+        }
         _ => return Err(reason(o)),
     };
     Ok(Plan { job, parts, bytes, dest: dst })
+}
+
+fn copy_with_progress(src: &Path, dst: &Path, done: &mut u64, total: u64, pr: &mut dyn Progress) -> io::Result<()> {
+    use std::io::{Read, Write};
+    let mut r = fs::File::open(src)?;
+    let mut w = io::BufWriter::new(fs::File::create(dst)?);
+    let mut buf = vec![0u8; 1 << 20];
+    let name = file_name(src);
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        w.write_all(&buf[..n])?;
+        *done += n as u64;
+        if !pr.step(&name, *done, total) {
+            return Err(romtools_core::progress::cancelled());
+        }
+    }
+    w.flush()
 }
 
 /// Status-bar headline for a failed job (copy.md §9). The raw error always goes to the log.
@@ -719,7 +764,7 @@ mod tests {
         }
         assert!(ids(Kind::Chunk, "super.img_sparsechunk.0").contains(&"super_unpack"));
         assert!(!ids(Kind::Chunk, "system.img_sparsechunk.0").contains(&"super_unpack"));
-        assert!(GROUPS.len() == 5 && OPS.iter().all(|o| (0..=5).contains(&o.group)));
+        assert!(GROUPS.len() == 5 && OPS.iter().all(|o| (-1..=5).contains(&o.group)));
     }
 
     fn run(id: &str, prj: &Project, input: &Path, fields: &[&str]) -> PathBuf {

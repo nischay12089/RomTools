@@ -11,6 +11,55 @@ component FocusRing inherits Rectangle {
     border-radius: Theme.r-md + 2px;
 }
 
+// Lucide icon (ISC, see icons/LICENSE): path data copied from icons/*.svg, 24-unit grid.
+export component Icon inherits Path {
+    in property <string> name;
+    in property <length> size: Theme.icon;
+    in property <color> color: Theme.text;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: root.color;
+    stroke-width: 1.75px * root.size / 24px;
+    stroke-line-cap: round;
+    accessible-role: none;
+    commands: root.name == "folder" ? "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+        : root.name == "wrench" ? "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"
+        : root.name == "sliders" ? "M10 5H3 M12 19H3 M14 3v4 M16 17v4 M21 12h-9 M21 19h-5 M21 5h-7 M8 10v4 M8 12H3"
+        : root.name == "plus" ? "M5 12h14 M12 5v14"
+        : root.name == "x" ? "M18 6 6 18 M6 6l12 12"
+        : root.name == "ellipsis" ? "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"
+        : "";
+}
+
+// Icon-only button (48dp on touch). label is the accessible name.
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    callback clicked;
+    property <bool> kbd;
+    width: Theme.touch ? 48px : 32px;
+    height: Theme.touch ? 48px : 32px;
+    border-radius: Theme.r-md;
+    background: ta.has-hover ? Theme.sunken : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    fs := FocusScope {
+        focus-gained(r) => { root.kbd = r == FocusReason.tab-navigation; }
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+    Icon { name: root.icon; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    if fs.has-focus && root.kbd : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+}
+
 // The one solid button per context: orange fill, black label.
 export component PrimaryBtn inherits Rectangle {
     in property <string> text;
@@ -26,8 +75,10 @@ export component PrimaryBtn inherits Rectangle {
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
+    property <bool> kbd; // ring only for keyboard focus, not clicks
     forward-focus: fs;
     fs := FocusScope {
+        focus-gained(r) => { root.kbd = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if root.enabled && (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
             reject
@@ -45,7 +96,7 @@ export component PrimaryBtn inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+    if fs.has-focus && root.kbd : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
 // No fill, no border. strong = next-best action (ink 500), otherwise muted.
@@ -55,9 +106,10 @@ export component TextBtn inherits Rectangle {
     in property <bool> danger;
     in property <bool> enabled: true;
     in property <string> a11y-label: root.text;
+    in property <string> icon;
     callback clicked;
     min-height: Theme.touch ? 48px : 30px;
-    min-width: label.preferred-width + 2 * Theme.sp-3;
+    min-width: label.preferred-width + 2 * Theme.sp-3 + (root.icon != "" ? Theme.icon + Theme.sp-2 : 0);
     horizontal-stretch: 0;
     border-radius: Theme.r-md;
     background: ta.has-hover && root.enabled ? Theme.sunken : transparent;
@@ -66,8 +118,10 @@ export component TextBtn inherits Rectangle {
     accessible-label: root.a11y-label;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
+    property <bool> kbd; // ring only for keyboard focus, not clicks
     forward-focus: fs;
     fs := FocusScope {
+        focus-gained(r) => { root.kbd = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if root.enabled && (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
             reject
@@ -77,7 +131,15 @@ export component TextBtn inherits Rectangle {
         enabled: root.enabled;
         clicked => { root.clicked(); }
     }
+    if root.icon != "" : Icon {
+        name: root.icon;
+        x: Theme.sp-3;
+        y: (parent.height - self.height) / 2;
+        color: label.color;
+    }
     label := Text {
+        x: root.icon != "" ? Theme.sp-3 + Theme.icon + Theme.sp-2 : 0;
+        width: root.icon != "" ? self.preferred-width : parent.width;
         text: root.text;
         font-size: Theme.fs-body;
         font-weight: root.strong ? Theme.fw-medium : Theme.fw-regular;
@@ -85,7 +147,7 @@ export component TextBtn inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+    if fs.has-focus && root.kbd : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
 // Destructive action, used only inside the delete-project and stop-job dialogs.
@@ -104,8 +166,10 @@ export component DangerBtn inherits Rectangle {
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
+    property <bool> kbd; // ring only for keyboard focus, not clicks
     forward-focus: fs;
     fs := FocusScope {
+        focus-gained(r) => { root.kbd = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if root.enabled && (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
             reject
@@ -123,7 +187,7 @@ export component DangerBtn inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+    if fs.has-focus && root.kbd : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
 // Collapsible line: "More actions ▾", "Not available on Windows (3) ›", "Advanced ▸".
@@ -143,8 +207,10 @@ export component Disclosure inherits Rectangle {
     accessible-expandable: true;
     accessible-action-default => { root.open = !root.open; }
     accessible-action-expand => { root.open = !root.open; }
+    property <bool> kbd; // ring only for keyboard focus, not clicks
     forward-focus: fs;
     fs := FocusScope {
+        focus-gained(r) => { root.kbd = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if e.text == " " || e.text == "\n" { root.open = !root.open; return accept; }
             reject
@@ -172,7 +238,7 @@ export component Disclosure inherits Rectangle {
         vertical-alignment: center;
         height: parent.height;
     }
-    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+    if fs.has-focus && root.kbd : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
 // One operation line in More actions / Tools. Disabled lines show the short reason instead of running.
@@ -189,8 +255,10 @@ export component OpLine inherits Rectangle {
     accessible-description: root.op.enabled ? root.op.desc : root.op.reason;
     accessible-enabled: root.op.enabled && !root.busy;
     accessible-action-default => { if root.op.enabled && !root.busy { root.run(root.op.id); } }
+    property <bool> kbd; // ring only for keyboard focus, not clicks
     forward-focus: fs;
     fs := FocusScope {
+        focus-gained(r) => { root.kbd = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if root.op.enabled && !root.busy && (e.text == " " || e.text == "\n") { root.run(root.op.id); return accept; }
             reject
@@ -220,7 +288,7 @@ export component OpLine inherits Rectangle {
             wrap: word-wrap;
         }
     }
-    if fs.has-focus : FocusRing { width: root.width + 8px; height: root.height + 8px; }
+    if fs.has-focus && root.kbd : FocusRing { width: root.width + 8px; height: root.height + 8px; }
 }
 
 // File list row: name · short type · size, hairline below. Two lines on touch.
@@ -239,13 +307,14 @@ export component FileRowView inherits Rectangle {
         clicked => { root.activated(); }
     }
     if root.item.row == 0 : Rectangle {
-        Text {
+        HorizontalLayout {
             x: Theme.pad-x;
             y: parent.height - self.height - Theme.sp-3;
-            text: root.item.name;
-            font-size: Theme.fs-label;
-            font-weight: Theme.fw-semi;
-            color: Theme.text;
+            height: self.preferred-height;
+            alignment: start;
+            spacing: Theme.sp-2;
+            Text { text: root.item.name; font-size: Theme.fs-label; font-weight: Theme.fw-semi; color: Theme.text; }
+            Text { text: "· " + root.item.kind; font-size: Theme.fs-label; color: Theme.text-faint; }
         }
         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
     }
@@ -273,7 +342,7 @@ export component FileRowView inherits Rectangle {
             horizontal-stretch: 1;
         }
         Text {
-            width: 96px;
+            width: 180px;
             text: root.item.kind;
             font-size: Theme.fs-label;
             color: Theme.text-muted;
@@ -306,7 +375,7 @@ export component FileRowView inherits Rectangle {
             color: Theme.text-muted;
         }
     }
-    if root.item.row == 1 : Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    if root.item.row == 1 && !root.selected : Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
 
 // Thin progress line: track + orange fill.
