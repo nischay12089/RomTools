@@ -34,3 +34,9 @@
 - Opus fixer: 19 fixed + 1 partial (#15: payload temp file still beside the zip, because the Android temp dir is not writable). Shared name validator, checked math + size caps, extent-depth/recursion limits, partial outputs removed on error/cancel, projects identified by `config/dynamic_partitions.conf`. 12 regression tests added (45 to 57).
 - `romtools` CLI (Haiku): project, payload, super, boot, unpack, sparse, chunks, sdat, zstd, info subcommands. Exit codes 0/1/2 (2 = unsupported on this platform). No Ctrl+C handling yet.
 - Note: `fsmeta::default_context` is an intentional unimplemented stub (TODO(human)) reserved for the user; nothing calls it.
+
+## 2026-12-20 — Milestone 4: functional GUI (pre-redesign) + default_context
+
+- GUI (Opus native specialist): Slint app wired to core. Payload extract, super unpack (raw/sparse/chunk/zstd/dat.br) + repack, incremental dynamic, dat.br to/from raw, sparse to/from raw, sparsechunk, zstd, ext4/erofs unpack, boot unpack/repack, projects. Progress + cancel on a worker thread. 13 Tier B/C ops are shown disabled with reasons. Desktop verified (real zstd job); the APK builds and launches, but the on-screen Android check is pending (phone locked). JNI storage-grant code added, untested.
+- `fsmeta::default_context` implemented (head): bin/xbin to the configured exec label, vendor/odm(+dlkm) to `vendor_file`, everything else to `system_file`. Test added.
+- User feedback: the UI is too technical/complicated and looks generic, so a redesign is in progress (`design/simplify.md` done; new direction D2 and copy deck in progress).

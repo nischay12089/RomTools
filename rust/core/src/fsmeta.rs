@@ -90,9 +90,17 @@ pub fn write(config_dir: &Path, part: &str, entries: &[Entry]) -> io::Result<()>
 /// vendor/odm, `other_bin_contexts_def` otherwise. Returns the type only, e.g. "vendor_file";
 /// the caller wraps it as `u:object_r:<type>:s0`.
 pub fn default_context(part: &str, path: &str, bin_default: &str) -> String {
-    // TODO(human): pick the label from the partition and the path.
-    let _ = (part, path, bin_default);
-    todo!()
+    // Executables: system-as-root puts them under /system/bin inside the `system` image.
+    let p = path.strip_prefix("/system").filter(|_| part == "system").unwrap_or(path);
+    if p.starts_with("/bin/") || p.starts_with("/xbin/") {
+        return bin_default.to_string();
+    }
+    // Broad labels on purpose: a too-specific guess missing from the device policy fails repack.
+    match part {
+        "vendor" | "odm" | "vendor_dlkm" | "odm_dlkm" => "vendor_file",
+        _ => "system_file",
+    }
+    .to_string()
 }
 
 /// Read back the symlink manifest as (path, target) pairs.
@@ -111,6 +119,16 @@ pub fn read_symlinks(config_dir: &Path, part: &str) -> io::Result<Vec<(String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_contexts() {
+        assert_eq!(default_context("vendor", "/bin/foo", "vendor_qti_init_shell_exec"), "vendor_qti_init_shell_exec");
+        assert_eq!(default_context("system", "/system/bin/sh", "system_file"), "system_file");
+        assert_eq!(default_context("system", "/system/xbin/su", "x_exec"), "x_exec");
+        assert_eq!(default_context("odm", "/etc/a.xml", "x"), "vendor_file");
+        assert_eq!(default_context("product", "/app/A.apk", "x"), "system_file");
+        assert_eq!(default_context("vendor", "/binary.txt", "x"), "vendor_file");
+    }
 
     #[test]
     fn writes_upstream_shapes() {

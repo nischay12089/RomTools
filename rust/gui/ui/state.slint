@@ -1,0 +1,123 @@
+// App state shared by every screen. Rust owns the data (src/lib.rs); Slint only renders and calls back.
+
+export struct FileItem {
+    header: bool,       // section header row ("Input", "Partition folders", "Output")
+    name: string,
+    path: string,
+    kind: string,       // badge word: payload, super, sparse, ext4, erofs, f2fs, dat.br, zst, boot, chunk, folder, unknown
+    size: string,
+}
+
+export struct OpRow {
+    id: string,
+    group: string,
+    title: string,
+    desc: string,
+    enabled: bool,
+    reason: string,     // "Needs <what> · Works on <where>", empty when enabled
+}
+
+export struct LogLine {
+    time: string,
+    level: string,      // INFO / WARN / ERROR
+    msg: string,
+}
+
+// Extent bar segment. state: 0 pending, 1 done, 2 current, 3 failed, 4 success, 5 idle
+export struct Seg {
+    label: string,
+    weight: float,
+    state: int,
+    fill: float,
+}
+
+export struct CheckItem {
+    name: string,
+    size: string,
+    checked: bool,
+}
+
+export struct Field {
+    label: string,
+    value: string,
+    hint: string,
+}
+
+export global AppState {
+    // navigation: 0 Workspace, 1 Firmware, 2 Partitions, 3 Containers, 4 Boot, 5 Metadata & Scripts, 6 Settings, 7 More
+    in-out property <int> page: 0;
+    in property <string> platform: "Windows";
+
+    // workspace / projects
+    in property <string> workspace-path;
+    in property <[string]> projects;
+    in property <int> project-index: -1;
+    in property <string> project-name;
+    in property <[FileItem]> files;
+    in-out property <int> selected: -1;
+    in property <string> facts;             // detail pane text for the selected item (mono)
+    in property <string> selected-name;
+    in property <string> selected-kind;
+    in property <[OpRow]> file-ops;         // operations valid for the selected item
+    in property <[OpRow]> page-ops;         // operations of the current tool page
+    in property <[OpRow]> all-ops;          // Settings > Feature availability
+    in property <string> notice;            // one-line banner (errors from project actions, storage fallback)
+
+    // operation sheet
+    in-out property <bool> sheet-open;
+    in property <string> sheet-title;
+    in property <string> sheet-desc;
+    in property <[string]> sheet-inputs;
+    in-out property <int> sheet-input-index;
+    in property <bool> sheet-has-input: true;
+    in property <[Field]> sheet-fields;
+    in property <string> sheet-choice-label;
+    in property <[string]> sheet-choices;
+    in-out property <int> sheet-choice;
+    in property <string> sheet-checks-label;
+    in property <[CheckItem]> sheet-checks;
+    in property <string> sheet-dest;
+    in property <string> sheet-preflight;
+    in property <bool> sheet-can-run;
+
+    // running operation
+    in property <bool> running;
+    in property <string> op-title;
+    in property <string> op-line;           // "stage · 1.38 / 3.42 GiB · 96.10 MiB/s · 00:21 left"
+    in property <string> op-status;         // Running / Done / Failed / Cancelled
+    in property <string> op-result;         // result card text
+    in property <[Seg]> segs;
+    in property <[LogLine]> log;
+    in-out property <bool> log-open: true;
+    in-out property <bool> confirm-cancel;
+    in-out property <bool> op-sheet-open;   // Android: operation sheet (progress + log)
+
+    // dialogs
+    in-out property <bool> new-project-open;
+    in-out property <bool> delete-project-open;
+    in property <string> dialog-error;
+
+    // Android storage gate: 0 ok, 1 needs All-files access
+    in property <int> storage-state: 0;
+
+    callback navigate(int);
+    callback select-file(int);
+    callback refresh();
+    callback open-folder(string);
+    callback pick-project(int);
+    callback create-project(string);
+    callback delete-project(string);
+    callback open-op(string);
+    callback sheet-input-changed(int);
+    callback field-edited(int, string);
+    callback check-toggled(int, bool);
+    callback check-all(bool);
+    callback choice-changed(int);
+    callback run-op();
+    callback cancel-op();
+    callback copy-log();
+    callback set-workspace(string);
+    callback grant-storage();
+    callback recheck-storage();
+    callback use-app-storage();
+}

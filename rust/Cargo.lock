@@ -4018,6 +4018,7 @@ dependencies = [
 name = "romtools-gui"
 version = "0.1.0"
 dependencies = [
+ "jni 0.21.1",
  "romtools-core",
  "slint",
  "slint-build",

@@ -1,0 +1,78 @@
+// RomTools design tokens (direction D1 "Workbench Ledger"). Values are measured for WCAG AA; change both columns together.
+// Fonts to bundle (OFL): IBM Plex Sans 400/500/600, JetBrains Mono 400/500.
+// Set `dark` from Palette.color-scheme (follow OS; desktop fallback dark). Set `touch` true on Android.
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <bool> touch: false;
+
+    // surfaces
+    out property <color> bg:            dark ? #0F141B : #FFFFFF;
+    out property <color> panel:         dark ? #131A23 : #F3F5F8;
+    out property <color> sunken:        dark ? #0B0F14 : #EBEEF2;
+    out property <color> selection:     dark ? #1C2A3D : #E4ECF7;
+    // text
+    out property <color> text:          dark ? #E3E8EF : #111A27;
+    out property <color> text-muted:    dark ? #A3AEBC : #4B5767;
+    out property <color> text-faint:    dark ? #8592A3 : #5D6978;
+    // lines
+    out property <color> border:        dark ? #283241 : #D3D9E1;
+    out property <color> border-strong: dark ? #5E6B80 : #7A8596;
+    out property <color> focus:         dark ? #6FA3F2 : #2F67C8;
+    // identity
+    out property <color> primary:       dark ? #9DBCEB : #1B365D;
+    out property <color> on-primary:    dark ? #0B1A2E : #FFFFFF;
+    out property <color> segment:       dark ? #55637A : #7F8DA0;
+    // status (text-safe on bg/panel/sunken/selection; always paired with icon + word)
+    out property <color> running:       dark ? #6FA8FF : #1F5FBF;
+    out property <color> success:       dark ? #4FBE73 : #1E7A3C;
+    out property <color> warning:       dark ? #E0A33A : #8A5A00;
+    out property <color> error:         dark ? #F2716A : #B42318;
+    out property <color> disabled:      dark ? #8592A3 : #5D6978;
+    // overlays
+    out property <color> scrim:         #00000066;
+    out property <color> shadow:        dark ? #0000003d : #0000001f;
+
+    // type
+    in-out property <string> font-sans: "IBM Plex Sans";  // Rust swaps in a system face until the OFL fonts are bundled
+    in-out property <string> font-mono: "JetBrains Mono";
+    out property <length> fs-caption:   touch ? 12px : 11px;
+    out property <length> fs-label:     touch ? 13px : 12px;
+    out property <length> fs-body:      touch ? 14px : 13px;
+    out property <length> fs-title:     touch ? 16px : 15px;
+    out property <length> fs-view:      touch ? 20px : 18px;
+    out property <length> fs-mono:      touch ? 13px : 12px;
+    out property <length> fs-mono-data: touch ? 14px : 13px;
+
+    // space (Slint logical px = dp on Android)
+    out property <length> sp-1: 2px;
+    out property <length> sp-2: 4px;
+    out property <length> sp-3: 8px;
+    out property <length> sp-4: 12px;
+    out property <length> sp-5: 16px;
+    out property <length> sp-6: 24px;
+    out property <length> sp-7: 32px;
+
+    // sizes
+    out property <length> row-h:       touch ? 48px : 28px;
+    out property <length> row-h-dense: touch ? 24px : 20px;
+    out property <length> control-h:   touch ? 48px : 28px;
+    out property <length> toolbar-h:   touch ? 56px : 40px;
+    out property <length> sidebar-w:   220px;
+    out property <length> pad-x:       touch ? 16px : 8px;
+    out property <length> icon:        touch ? 20px : 16px;
+    out property <length> extent-h:    touch ? 16px : 14px;
+    out property <length> segment-min: 6px;
+    out property <length> segment-gap: 2px;
+
+    // radii
+    out property <length> r-sm: 2px;  // segments, progress blocks, badges
+    out property <length> r-md: 4px;  // buttons, inputs, sidebar highlight
+    out property <length> r-lg: 6px;  // dialogs, menus
+
+    // motion (set reduce-motion from OS/settings; all durations collapse to 0)
+    in-out property <bool> reduce-motion: false;
+    out property <duration> t-press:  reduce-motion ? 0ms : 80ms;
+    out property <duration> t-in:     reduce-motion ? 0ms : 120ms;
+    out property <duration> t-out:    reduce-motion ? 0ms : 80ms;
+    out property <duration> t-sheet:  reduce-motion ? 0ms : 160ms;
+}

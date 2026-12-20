@@ -1,28 +1,481 @@
-import { Button, VerticalBox } from "std-widgets.slint";
+// RomTools main window. Wide (>= 840px): sidebar + main + inspector + bottom log dock.
+// Narrow (phones): top app bar + content + running strip + bottom nav (Workspace, Firmware, Partitions, Containers, More).
+import { ComboBox, LineEdit, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AppState, FileItem, OpRow, LogLine, Seg, CheckItem, Field } from "state.slint";
+import { Btn, NavItem, ExtentBar, PathWell } from "widgets.slint";
+import { WorkspaceList, Inspector, ToolPage, SettingsPage, MorePage, StorageGate, ProgressBlock, LogView, OperationSheet, Dialog } from "pages.slint";
+
+export { Theme, AppState, FileItem, OpRow, LogLine, Seg, CheckItem, Field }
+
+component PageHost inherits Rectangle {
+    in property <bool> wide;
+    background: Theme.bg;
+    if AppState.page == 0 && root.wide : HorizontalLayout {
+        WorkspaceList { horizontal-stretch: 3; }
+        Rectangle { width: 1px; background: Theme.border; }
+        Inspector { horizontal-stretch: 2; min-width: 300px; }
+    }
+    if AppState.page == 0 && !root.wide : WorkspaceList { }
+    if AppState.page == 1 : ToolPage {
+        title: "Firmware";
+        subtitle: "Whole-device images: payload.bin / OTA zip, super, incremental dynamic sets. Unpacked images land in input/.";
+    }
+    if AppState.page == 2 : ToolPage {
+        title: "Partitions";
+        subtitle: "Filesystem work on one partition: unpack to a folder, repack, convert, mount.";
+    }
+    if AppState.page == 3 : ToolPage {
+        title: "Containers";
+        subtitle: "Byte-level re-wrapping, no filesystem awareness: sparse, dat.br, sparsechunk, zstd.";
+    }
+    if AppState.page == 4 : ToolPage {
+        title: "Boot images";
+        subtitle: "boot, vendor_boot, init_boot, recovery: kernel, ramdisk and header.";
+    }
+    if AppState.page == 5 : ToolPage {
+        title: "Metadata & Scripts";
+        subtitle: "Work on config/ (fs_config, file_contexts) or the whole project.";
+    }
+    if AppState.page == 6 : SettingsPage { }
+    if AppState.page == 7 : MorePage { }
+}
 
 export component AppWindow inherits Window {
     title: "RomTools";
-    preferred-width: 360px;
-    preferred-height: 240px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 320px;
+    min-height: 480px;
+    background: Theme.bg;
+    default-font-family: Theme.font-sans;
+    default-font-size: Theme.fs-body;
 
-    in-out property <string> status: "Core not called yet";
-    callback ping-core();
+    property <bool> wide: self.width >= 840px;
+    property <bool> any-modal: AppState.sheet-open || AppState.new-project-open || AppState.delete-project-open || AppState.confirm-cancel;
 
-    VerticalBox {
-        alignment: center;
-        Text {
-            text: "RomTools";
-            font-size: 28px;
-            horizontal-alignment: center;
+    init => {
+        // Follow the OS; with no signal fall back to dark (D1).
+        Theme.dark = Palette.color-scheme != ColorScheme.light;
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                if AppState.confirm-cancel { AppState.confirm-cancel = false; return accept; }
+                if AppState.sheet-open { AppState.sheet-open = false; return accept; }
+                if AppState.new-project-open || AppState.delete-project-open {
+                    AppState.new-project-open = false;
+                    AppState.delete-project-open = false;
+                    return accept;
+                }
+                if AppState.op-sheet-open { AppState.op-sheet-open = false; return accept; }
+                if AppState.page != 0 && !root.wide { AppState.navigate(0); return accept; }
+                return reject;
+            }
+            if e.modifiers.control {
+                if e.text == "1" { AppState.navigate(0); return accept; }
+                if e.text == "2" { AppState.navigate(1); return accept; }
+                if e.text == "3" { AppState.navigate(2); return accept; }
+                if e.text == "4" { AppState.navigate(3); return accept; }
+                if e.text == "5" { AppState.navigate(4); return accept; }
+                if e.text == "6" { AppState.navigate(5); return accept; }
+                if e.text == "l" || e.text == "L" { AppState.log-open = !AppState.log-open; return accept; }
+                if e.text == "r" || e.text == "R" { AppState.refresh(); return accept; }
+            }
+            reject
         }
-        Text {
-            text: root.status;
-            horizontal-alignment: center;
-            wrap: word-wrap;
+
+        // ================= Wide: sidebar + main + dock =================
+        if root.wide && AppState.storage-state == 0 : HorizontalLayout {
+            // Sidebar
+            Rectangle {
+                width: Theme.sidebar-w;
+                background: Theme.panel;
+                VerticalLayout {
+                    padding-top: Theme.sp-3;
+                    padding-bottom: Theme.sp-3;
+                    spacing: Theme.sp-1;
+                    VerticalLayout {
+                        padding-left: Theme.pad-x;
+                        padding-right: Theme.pad-x;
+                        spacing: Theme.sp-2;
+                        Text {
+                            text: "Project";
+                            font-size: Theme.fs-label;
+                            font-weight: 500;
+                            color: Theme.text-muted;
+                        }
+                        ComboBox {
+                            model: AppState.projects;
+                            current-index: AppState.project-index;
+                            accessible-label: "Project";
+                            enabled: !AppState.running && AppState.projects.length > 0;
+                            selected => { AppState.pick-project(self.current-index); }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            Btn {
+                                text: "New";
+                                horizontal-stretch: 1;
+                                clicked => { AppState.new-project-open = true; }
+                            }
+                            Btn {
+                                text: "Delete";
+                                destructive: true;
+                                horizontal-stretch: 1;
+                                enabled: AppState.project-index >= 0 && !AppState.running;
+                                clicked => { AppState.delete-project-open = true; }
+                            }
+                        }
+                    }
+                    Rectangle { height: Theme.sp-4; }
+                    for d[i] in ["Workspace", "Firmware", "Partitions", "Containers", "Boot images", "Metadata & Scripts"] : NavItem {
+                        text: d;
+                        shortcut: "Ctrl+" + (i + 1);
+                        active: AppState.page == i;
+                        clicked => { AppState.navigate(i); }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    // compact progress in the sidebar footer
+                    if AppState.running : VerticalLayout {
+                        vertical-stretch: 0;
+                        padding-left: Theme.pad-x;
+                        padding-right: Theme.pad-x;
+                        padding-bottom: Theme.sp-3;
+                        spacing: Theme.sp-2;
+                        Text {
+                            text: "Running · " + AppState.op-title;
+                            font-size: Theme.fs-caption;
+                            color: Theme.running;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            height: Theme.extent-h;
+                            background: Theme.bg;
+                            ExtentBar { segs: AppState.segs; }
+                        }
+                    }
+                    NavItem {
+                        text: "Settings";
+                        active: AppState.page == 6;
+                        clicked => { AppState.navigate(6); }
+                    }
+                }
+                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+            }
+            // Main + dock
+            VerticalLayout {
+                if AppState.notice != "" : Rectangle {
+                    height: Theme.toolbar-h;
+                    background: Theme.panel;
+                    HorizontalLayout {
+                        padding-left: Theme.pad-x;
+                        padding-right: Theme.pad-x;
+                        Text {
+                            text: AppState.notice;
+                            color: Theme.warning;
+                            font-size: Theme.fs-body;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+                PageHost { wide: true; vertical-stretch: 1; }
+                Rectangle { height: 1px; background: Theme.border; }
+                // Operation dock
+                Rectangle {
+                    background: Theme.panel;
+                    height: AppState.log-open ? 260px : dockhead.preferred-height;
+                    VerticalLayout {
+                        dockhead := HorizontalLayout {
+                            padding: Theme.sp-3;
+                            spacing: Theme.sp-3;
+                            Rectangle {
+                                background: Theme.bg;
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    padding: Theme.sp-3;
+                                    ProgressBlock { }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: Theme.sp-2;
+                                Btn {
+                                    text: "Cancel";
+                                    enabled: AppState.running;
+                                    clicked => { AppState.confirm-cancel = true; }
+                                }
+                                Btn {
+                                    text: AppState.log-open ? "Hide log" : "Show log";
+                                    clicked => { AppState.log-open = !AppState.log-open; }
+                                }
+                                Btn {
+                                    text: "Open logs";
+                                    clicked => { AppState.copy-log(); }
+                                }
+                            }
+                        }
+                        if AppState.log-open : LogView { vertical-stretch: 1; }
+                    }
+                }
+            }
         }
-        Button {
-            text: "Ping core";
-            clicked => { root.ping-core(); }
+
+        // ================= Narrow: app bar + content + strip + bottom nav =================
+        if !root.wide && AppState.storage-state == 0 : VerticalLayout {
+            // top app bar: project switcher is the title
+            Rectangle {
+                height: Theme.toolbar-h;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: Theme.pad-x;
+                    padding-right: Theme.pad-x;
+                    spacing: Theme.sp-3;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        ComboBox {
+                            model: AppState.projects;
+                            current-index: AppState.project-index;
+                            accessible-label: "Project";
+                            enabled: !AppState.running && AppState.projects.length > 0;
+                            selected => { AppState.pick-project(self.current-index); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            text: "New";
+                            clicked => { AppState.new-project-open = true; }
+                        }
+                    }
+                }
+            }
+            if AppState.notice != "" : Rectangle {
+                min-height: Theme.row-h;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: Theme.pad-x;
+                    padding-right: Theme.pad-x;
+                    Text {
+                        text: AppState.notice;
+                        color: Theme.warning;
+                        font-size: Theme.fs-caption;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            PageHost { wide: false; vertical-stretch: 1; }
+            // running strip: tap opens the Operation sheet
+            if AppState.op-status != "" : Rectangle {
+                height: Theme.touch ? 56px : 44px;
+                background: Theme.panel;
+                accessible-role: button;
+                accessible-label: AppState.op-status + ", " + AppState.op-title + ". Open operation";
+                accessible-action-default => { AppState.op-sheet-open = true; }
+                TouchArea { clicked => { AppState.op-sheet-open = true; } }
+                Rectangle { height: 1px; y: 0; background: Theme.border; }
+                VerticalLayout {
+                    padding-left: Theme.pad-x;
+                    padding-right: Theme.pad-x;
+                    padding-top: Theme.sp-2;
+                    spacing: Theme.sp-1;
+                    Text {
+                        text: AppState.op-status + " · " + AppState.op-title;
+                        font-size: Theme.fs-caption;
+                        color: AppState.running ? Theme.running : Theme.text-muted;
+                        overflow: elide;
+                    }
+                    Rectangle {
+                        height: Theme.extent-h;
+                        background: Theme.bg;
+                        ExtentBar { segs: AppState.segs; }
+                    }
+                }
+            }
+            // bottom navigation
+            Rectangle {
+                height: 64px;
+                background: Theme.panel;
+                Rectangle { height: 1px; y: 0; background: Theme.border; }
+                HorizontalLayout {
+                    for d[i] in ["Workspace", "Firmware", "Partitions", "Containers", "More"] : NavItem {
+                        vertical: true;
+                        text: d;
+                        active: i < 4 ? AppState.page == i : AppState.page >= 4;
+                        clicked => { AppState.navigate(i < 4 ? i : 7); }
+                    }
+                }
+            }
+        }
+
+        if AppState.storage-state != 0 : StorageGate { }
+
+        // Android action sheet: tapping a file opens its operations from the bottom.
+        if !root.wide && AppState.page == 0 && AppState.selected >= 0 && !root.any-modal && !AppState.op-sheet-open : Rectangle {
+            background: Theme.scrim;
+            TouchArea { clicked => { AppState.selected = -1; } }
+            Rectangle {
+                y: parent.height * 0.35;
+                height: parent.height * 0.65;
+                background: Theme.bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                TouchArea { }
+                Inspector { }
+            }
+        }
+
+        // Android operation sheet: progress + log
+        if !root.wide && AppState.op-sheet-open : Rectangle {
+            background: Theme.scrim;
+            TouchArea { clicked => { AppState.op-sheet-open = false; } }
+            Rectangle {
+                y: parent.height * 0.2;
+                height: parent.height * 0.8;
+                background: Theme.bg;
+                TouchArea { }
+                VerticalLayout {
+                    padding: Theme.sp-5;
+                    spacing: Theme.sp-3;
+                    ProgressBlock { }
+                    HorizontalLayout {
+                        spacing: Theme.sp-3;
+                        Btn {
+                            text: "Cancel operation";
+                            enabled: AppState.running;
+                            clicked => { AppState.confirm-cancel = true; }
+                        }
+                        Btn { text: "Open logs"; clicked => { AppState.copy-log(); } }
+                        Btn { text: "Close"; clicked => { AppState.op-sheet-open = false; } }
+                    }
+                    LogView { vertical-stretch: 1; }
+                }
+            }
+        }
+    }
+
+    // ================= Modals =================
+    if AppState.sheet-open : Rectangle {
+        background: Theme.scrim;
+        TouchArea { clicked => { AppState.sheet-open = false; } }
+        OperationSheet {
+            compact: !root.wide;
+            width: root.wide ? min(560px, parent.width - 48px) : parent.width;
+            height: root.wide ? min(parent.height - 48px, 680px) : parent.height * 0.9;
+            x: (parent.width - self.width) / 2;
+            y: root.wide ? (parent.height - self.height) / 2 : parent.height - self.height;
+        }
+    }
+
+    if AppState.new-project-open : Rectangle {
+        background: Theme.scrim;
+        TouchArea { clicked => { AppState.new-project-open = false; } }
+        Dialog {
+            title: "New project";
+            width: min(440px, parent.width - 32px);
+            height: self.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 3;
+            Text {
+                text: "Name: letters, digits, - and _. No / \\ : * ? \" < > |";
+                font-size: Theme.fs-caption;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            name := LineEdit {
+                placeholder-text: "miui_alioth";
+                accessible-label: "Project name";
+                accepted => { AppState.create-project(self.text); }
+            }
+            if AppState.dialog-error != "" : Text {
+                text: AppState.dialog-error;
+                color: Theme.error;
+                font-size: Theme.fs-body;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.sp-3;
+                Btn { text: "Cancel"; clicked => { AppState.new-project-open = false; } }
+                Btn {
+                    text: "Create";
+                    primary: true;
+                    enabled: name.text != "";
+                    clicked => { AppState.create-project(name.text); }
+                }
+            }
+        }
+    }
+
+    if AppState.delete-project-open : Rectangle {
+        background: Theme.scrim;
+        TouchArea { clicked => { AppState.delete-project-open = false; } }
+        Dialog {
+            title: "Delete project " + AppState.project-name + "?";
+            width: min(440px, parent.width - 32px);
+            height: self.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 3;
+            Text {
+                text: "Every file in the project folder is removed from disk, including input/. Type the project name to confirm.";
+                font-size: Theme.fs-body;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            confirm := LineEdit {
+                placeholder-text: AppState.project-name;
+                accessible-label: "Type project name to confirm";
+            }
+            if AppState.dialog-error != "" : Text {
+                text: AppState.dialog-error;
+                color: Theme.error;
+                font-size: Theme.fs-body;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.sp-3;
+                Btn { text: "Cancel"; clicked => { AppState.delete-project-open = false; } }
+                Btn {
+                    text: "Delete";
+                    destructive: true;
+                    enabled: confirm.text == AppState.project-name;
+                    clicked => { AppState.delete-project(confirm.text); }
+                }
+            }
+        }
+    }
+
+    if AppState.confirm-cancel : Rectangle {
+        background: Theme.scrim;
+        TouchArea { }
+        Dialog {
+            title: "Stop " + AppState.op-title + "?";
+            width: min(440px, parent.width - 32px);
+            height: self.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 3;
+            Text {
+                text: "Files already finished stay. A single-file output is deleted; multi-image operations may leave one partial image in the destination. Input files are not touched.";
+                font-size: Theme.fs-body;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.sp-3;
+                Btn { text: "Keep running"; clicked => { AppState.confirm-cancel = false; } }
+                Btn {
+                    text: "Stop";
+                    destructive: true;
+                    clicked => { AppState.confirm-cancel = false; AppState.cancel-op(); }
+                }
+            }
         }
     }
 }
